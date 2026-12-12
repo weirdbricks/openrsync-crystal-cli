@@ -11,9 +11,9 @@ shards:
 
   openrsync-crystal-core: # Overridden
     path: /home/labros/git_work/openrsync-crystal-core
-    version: 0.6.1
+    version: 0.6.2
 
   openrsync-crystal-ssh:
     git: https://github.com/weirdbricks/openrsync-crystal-ssh.git
-    version: 0.1.0+git.commit.d262e476f02bf3648d1ea9f2a6cc7c60878c65ed
+    version: 0.1.0
 
