@@ -4,7 +4,7 @@ Guidance for AI agents working in this repository.
 
 ## What this project is
 
-`openrsync-crystal` is the rsync-style command for the openrsync Crystal port.
+`openrsync-crystal-cli` is the rsync-style command for the openrsync Crystal port.
 It parses argv, decides which end is remote and which role that makes us, and
 drives [`openrsync-crystal-core`][core]'s sender or receiver over
 [`openrsync-crystal-ssh`][ssh]. It is one shard of a larger workspace; the plan
@@ -45,7 +45,7 @@ crystal run spec/all_spec.cr               # full suite (minitest fork)
 crystal run spec/all_spec.cr -- --seed 42  # reproduce a random order
 lib/ameba/bin/ameba --no-color             # must be fully clean
 crystal tool format --check src spec
-shards build                               # bin/openrsync-crystal
+shards build                               # bin/openrsync-crystal-cli
 ```
 
 Tests use `weirdbricks/minitest.cr` (`v1.8.2-weirdbricks.1`, bumped together

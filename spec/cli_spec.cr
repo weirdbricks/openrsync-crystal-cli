@@ -10,7 +10,7 @@ class CLITest < Minitest::Test
     status, output, diagnostics = run_cli(%w[--help])
 
     assert_equal 0, status
-    assert_includes output, "usage: openrsync-crystal"
+    assert_includes output, "usage: openrsync-crystal-cli"
     assert_empty diagnostics
   end
 
@@ -21,7 +21,7 @@ class CLITest < Minitest::Test
     status, output, _ = run_cli(%w[--version])
 
     assert_equal 0, status
-    assert_includes output, "openrsync-crystal 0.1.0"
+    assert_includes output, "openrsync-crystal-cli 0.1.0"
     assert_includes output, "protocol 27..33"
     assert_includes output, "default 27"
   end

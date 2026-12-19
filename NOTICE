@@ -1,4 +1,4 @@
-openrsync-crystal
+openrsync-crystal-cli
 
 The rsync-style command for the openrsync Crystal port. It is part of the
 openrsync-crystal family and is not affiliated with, or endorsed by, the

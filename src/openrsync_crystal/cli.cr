@@ -11,7 +11,7 @@ module OpenRsyncCrystal
     extend self
 
     # Name used in diagnostics, the way `getprogname()` is used upstream.
-    PROGRAM = "openrsync-crystal"
+    PROGRAM = "openrsync-crystal-cli"
 
     # `ERR_SYNTAX`: the command line does not parse.
     EXIT_SYNTAX = 1

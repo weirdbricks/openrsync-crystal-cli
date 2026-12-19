@@ -5,7 +5,7 @@ module OpenRsyncCrystal
     extend self
 
     TEXT = <<-TEXT
-      usage: openrsync-crystal [options] source ... directory
+      usage: openrsync-crystal-cli [options] source ... directory
 
       The remote end is `[user@]host:path`; it is reached with ssh, which is
       `-e` and `--contimeout`'s business. A remote directory is a push and a

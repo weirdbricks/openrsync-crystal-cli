@@ -1,4 +1,4 @@
-# openrsync-crystal
+# openrsync-crystal-cli
 
 The `rsync`-style command for the [openrsync][openrsync] Crystal port. It parses
 the command line, decides which end is remote, and drives
@@ -26,9 +26,9 @@ spaces and hands them to a shell, which is what ssh does with a remote command;
 the opt-in real-host spec does the same over a real ssh session.
 
 ```sh
-openrsync-crystal -a ~/src/ example.org:/srv/dest      # push
-openrsync-crystal -a example.org:/srv/src/ ~/backup    # pull
-openrsync-crystal -a -e 'ssh -p 2222 -i ~/.ssh/id' ...  # ssh's own options
+openrsync-crystal-cli -a ~/src/ example.org:/srv/dest      # push
+openrsync-crystal-cli -a example.org:/srv/src/ ~/backup    # pull
+openrsync-crystal-cli -a -e 'ssh -p 2222 -i ~/.ssh/id' ...  # ssh's own options
 ```
 
 The remote end is `[user@]host:path`. `-e` is one word, split on spaces and
@@ -279,7 +279,7 @@ make -C lib/ameba                    # builds lib/ameba/bin/ameba, once
 crystal run spec/all_spec.cr         # the whole suite (minitest, not std Spec)
 lib/ameba/bin/ameba --no-color       # lint: must be fully clean
 crystal tool format --check src spec # format gate
-shards build                         # bin/openrsync-crystal
+shards build                         # bin/openrsync-crystal-cli
 ```
 
 `spec/all_spec.cr` is the single entry point: minitest runs from an `at_exit`
