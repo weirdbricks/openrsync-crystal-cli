@@ -213,7 +213,7 @@ module OpenRsyncCrystal
         verbose: @command.verbose, stderr_sink: @diagnostics,
         protocol: @command.protocol, inc_recurse: @command.inc_recurse?,
         protect_args: @command.protect_args?) do |session|
-        receiver = Core::Receiver.new(session, options, sink, @command.rules, names)
+        receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
         receiver.itemize_io = @output if @command.itemize? || @command.out_format
         receiver.progress = Core::Progress.new(@output) if @command.progress?
         receiver.listing_io = @output if options.list_only

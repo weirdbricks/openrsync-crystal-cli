@@ -563,7 +563,7 @@ module OpenRsyncCrystal
     property bwlimit : Int64 = 0_i64
     property max_size : Int64 = -1_i64
     property min_size : Int64 = -1_i64
-    property max_delete : Int64 = 0_i64
+    property max_delete : Int64? = nil
 
     # `--max-alloc`'s resolved ceiling, in bytes, with 0 for rsync's "no limit",
     # and the spelling the caller used for it. The peer's command line carries
