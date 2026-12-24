@@ -439,7 +439,7 @@ module OpenRsyncCrystal
         nil
       },
       block_size: ->(command : Command, _on : Bool, value : String?) {
-        command.block_size = Command.size("block-size", value)
+        command.block_size = Command.block_size_arg(value)
         nil
       },
       # `--bwlimit` is KiB per second unless a suffix says otherwise, and rsync
@@ -1051,6 +1051,22 @@ module OpenRsyncCrystal
     # point on the command line, as openrsync reads it.
     def rule_delimiter : Char
       @flags[:from0] ? '\0' : '\n'
+    end
+
+    # `-B`, which rsync 3.5.0 refuses above 128 KiB at parse time whatever
+    # `--protocol` says (measured: `-B129K` with `--protocol=27` is refused by
+    # the reference with exit 1), so the ceiling is the protocol-30 one here.
+    # The core's own check would answer above 512 MiB with the protocol's
+    # ceiling and exit 2, which is not what the reference does.
+    def self.block_size_arg(value : String?) : Int64
+      bytes = size("block-size", value)
+      ceiling = Core::BlockBuilder.max_block_size(30).to_i64
+      if bytes > ceiling
+        raise UsageError.new("--block-size=#{value} is too large " \
+                             "(max: #{Core::BlockBuilder.max_block_size_text(30)})")
+      end
+
+      bytes
     end
 
     # The smallest `--bwlimit` rate rsync accepts, in bytes a second, from its

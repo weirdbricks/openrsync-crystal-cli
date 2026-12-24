@@ -125,6 +125,16 @@ class CommandTest < Minitest::Test
     assert_includes error.message.to_s, "--max-size=wide is invalid"
   end
 
+  # The suffix grammar is the core's `SizeArg`: `KB` is a thousand, `KiB` and
+  # a bare `K` are 1024, and `+1`/`-1` adjust by one byte.
+  def test_size_suffixes_follow_rsync
+    options = Command.parse(%w[--max-size=1KB --min-size=1K-1 src/ dest]).options
+
+    assert_equal 1000_i64, options.max_size
+    assert_equal 1023_i64, options.min_size
+    assert_equal 2048_i64, Command.parse(%w[--max-size=2KiB src/ dest]).options.max_size
+  end
+
   # `--bwlimit` is KiB a second unless a suffix says otherwise; `0` is no limit,
   # and a rate under 512 bytes a second is refused as rsync refuses it.
   def test_bwlimit_is_kib_unless_a_suffix_says_otherwise
@@ -137,6 +147,15 @@ class CommandTest < Minitest::Test
     error = assert_raises(UsageError) { Command.parse(%w[--bwlimit=1b src/ dest]) }
 
     assert_includes error.message.to_s, "--bwlimit=1b is too small"
+  end
+
+  # `-B` is refused above 128 KiB whatever `--protocol` says, as rsync refuses
+  # it at parse time (measured, exit 1).
+  def test_a_block_size_above_128_kib_is_refused
+    error = assert_raises(UsageError) { Command.parse(%w[-B 129K src/ dest]) }
+
+    assert_includes error.message.to_s, "--block-size=129K is too large (max: 128.00K)"
+    assert_equal 131_072_i64, Command.parse(%w[-B 128K src/ dest]).options.block_size
   end
 
   def test_max_delete_is_a_count
