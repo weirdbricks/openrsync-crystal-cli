@@ -24,6 +24,31 @@ class SwitchInteropTest < Minitest::Test
     end
   end
 
+  # `--checksum-seed` is forwarded to the peer as one word, and the seed the
+  # peer sends back is what both ends then use, so the transfer still works.
+  def test_checksum_seed_reaches_the_peer
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "-c", "--checksum-seed=7", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        assert_match(/ --checksum-seed=7( |$)/, File.read(log))
+      end
+    end
+  end
+
+  # Stock reads a 32-bit number with an optional sign or leading spaces and
+  # refuses anything else (measured: `5x`, `abc` and `99999999999` exit 1).
+  def test_checksum_seed_must_be_a_32_bit_number
+    assert_equal -1, Command.parse(%w[--checksum-seed=-1 src/ dest]).checksum_seed
+    assert_equal 5, Command.parse(["--checksum-seed=+5", "src/", "dest"]).checksum_seed
+    %w[--checksum-seed=5x --checksum-seed=abc --checksum-seed=99999999999].each do |word|
+      assert_raises(UsageError) { Command.parse([word, "src/", "dest"]) }
+    end
+  end
+
   # `-U` is carried by the file list in both directions, so the peer is told
   # about it whichever way the transfer runs.
   def test_atimes_travel_in_both_directions

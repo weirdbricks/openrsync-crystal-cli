@@ -23,7 +23,7 @@ module OpenRsyncCrystal
       :bwlimit, :rsync_path, :backup_dir, :suffix, :contimeout, :compare_dest,
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
-      :partial_dir, :checksum_choice, :time_limit, :modify_window, :info,
+      :partial_dir, :checksum_choice, :checksum_seed, :time_limit, :modify_window, :info,
       :usermap, :groupmap, :chown, :chmod,
     }
 
@@ -136,6 +136,7 @@ module OpenRsyncCrystal
       "cc"                  => {:checksum_choice, true},
       "checksum"            => {:checksum, true},
       "checksum-choice"     => {:checksum_choice, true},
+      "checksum-seed"       => {:checksum_seed, true},
       "compare-dest"        => {:compare_dest, true},
       "compress"            => {:compress, true},
       "compress-choice"     => {:compress_choice, true},
@@ -508,6 +509,12 @@ module OpenRsyncCrystal
         command.checksum_choice = Command.checksum(value)
         nil
       },
+      # `--checksum-seed=N` is the seed both ends mix into their checksums. It
+      # travels to the peer's command line, which then sends it back as its own.
+      checksum_seed: ->(command : Command, _on : Bool, value : String?) {
+        command.checksum_seed = Command.checksum_seed(value)
+        nil
+      },
       filter: ->(command : Command, _on : Bool, value : String?) {
         command.rules.add(value.to_s, Core::RuleType::None, delimiter: command.rule_delimiter)
         nil
@@ -821,6 +828,9 @@ module OpenRsyncCrystal
     # ends trade name lists; a name means both skip them and use it.
     property checksum_choice : Core::Checksum::Algorithm? = nil
 
+    # The seed `--checksum-seed` named, or nil for none.
+    property checksum_seed : Int32? = nil
+
     # `--out-format`, the shape of the line a receiving side prints per item,
     # and `--log-file`/`--log-file-format`, the file it writes those lines to
     # instead. Both formats are read at parse time; see `Command.format`.
@@ -1020,6 +1030,7 @@ module OpenRsyncCrystal
         compress_choice: @compress_choice,
         compress_level: @compress_level,
         checksum_choice: @checksum_choice,
+        checksum_seed: @checksum_seed,
         skip_compress: @skip_compress,
         copy_dirlinks: @flags[:copy_dirlinks],
         copy_links: @flags[:copy_links],
@@ -1535,6 +1546,21 @@ module OpenRsyncCrystal
       Core::SizeArg.parse_max_alloc(value.to_s)
     rescue ex : Core::Error
       raise UsageError.new(ex.message.to_s)
+    end
+
+    # `--checksum-seed` takes any 32-bit number, a negative one or one with a
+    # leading sign or spaces included, which stock reads and forwards as the bare
+    # number (measured: -1, +5 and " 5" are taken, 5x, abc and 99999999999 are
+    # refused with exit 1).
+    def self.checksum_seed(value : String?) : Int32
+      text = value.to_s
+      number = text.lstrip.to_i64?
+      raise UsageError.new("--checksum-seed=#{text}: invalid numeric value") if number.nil?
+      unless Int32::MIN <= number <= Int32::MAX
+        raise UsageError.new("--checksum-seed=#{text}: number too large or too small")
+      end
+
+      number.to_i32
     end
 
     # `--max-delete` takes any whole number. A negative one is not an error to
