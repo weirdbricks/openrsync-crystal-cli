@@ -23,7 +23,7 @@ module OpenRsyncCrystal
       :bwlimit, :rsync_path, :backup_dir, :suffix, :contimeout, :compare_dest,
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
-      :partial_dir, :checksum_choice, :time_limit,
+      :partial_dir, :checksum_choice, :time_limit, :modify_window,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -40,6 +40,7 @@ module OpenRsyncCrystal
       :acls, :fake_super, :dirs, :prune_empty, :list_only,
       :fsync, :preallocate, :open_noatime,
       :ignore_missing_args, :delete_missing_args, :inplace, :human_readable,
+      :executability, :delay_updates, :mkpath,
     }
 
     # rsync switches this port declines on purpose, with the reason. Each is a
@@ -73,6 +74,7 @@ module OpenRsyncCrystal
       'd' => :dirs,
       'D' => :devices_specials,
       'e' => :rsh,
+      'E' => :executability,
       'f' => :filter,
       'g' => :preserve_gids,
       'h' => :human_readable,
@@ -97,6 +99,7 @@ module OpenRsyncCrystal
       'S' => :sparse,
       't' => :preserve_times,
       'T' => :temp_dir,
+      'U' => :atimes,
       'u' => :update,
       'v' => :verbose,
       'V' => :version,
@@ -104,6 +107,7 @@ module OpenRsyncCrystal
       'x' => :one_file_system,
       'X' => :xattrs,
       'z' => :compress,
+      '@' => :modify_window,
     }
 
     # The long switches and, for each, the key and whether it turns a flag on
@@ -190,7 +194,7 @@ module OpenRsyncCrystal
       "no-H"                => {:hard_links, false},
       "no-N"                => {:absent_off, false},
       "no-S"                => {:sparse, false},
-      "no-U"                => {:absent_off, false},
+      "no-U"                => {:atimes, false},
       "no-X"                => {:xattrs, false},
       "no-backup"           => {:backup, false},
       "no-bwlimit"          => {:bwlimit, false},
@@ -226,6 +230,16 @@ module OpenRsyncCrystal
       "no-write-devices"    => {:absent_off, false},
       "no-x"                => {:one_file_system, false},
       "no-z"                => {:compress, false},
+      "append"              => {:append, true},
+      "append-verify"       => {:append_verify, true},
+      "atimes"              => {:atimes, true},
+      "delay-updates"       => {:delay_updates, true},
+      "executability"       => {:executability, true},
+      "mkpath"              => {:mkpath, true},
+      "modify-window"       => {:modify_window, true},
+      "no-append"           => {:append, false},
+      "no-delay-updates"    => {:delay_updates, false},
+      "no-mkpath"           => {:mkpath, false},
       "no-J"                => {:omit_link_times, false},
       "no-O"                => {:omit_dir_times, false},
       "no-acls"             => {:acls, false},
@@ -592,6 +606,26 @@ module OpenRsyncCrystal
         command.basedir(value, Core::BaseMode::Link, "--link-dest")
         nil
       },
+      # `-U` counts like `-X`: one carries access times, and `--no-U` clears them.
+      atimes: ->(command : Command, on : Bool, _value : String?) {
+        command.atimes_count = on ? command.atimes_count + 1 : 0
+        nil
+      },
+      # `--append` and `--append-verify` are one mode with two strengths, and the
+      # last word wins, as stock reads them (measured: `--append-verify --append`
+      # sends one `--append`).
+      append: ->(command : Command, on : Bool, _value : String?) {
+        command.append_mode = on ? Core::AppendMode::Append : Core::AppendMode::Off
+        nil
+      },
+      append_verify: ->(command : Command, _on : Bool, _value : String?) {
+        command.append_mode = Core::AppendMode::Verify
+        nil
+      },
+      modify_window: ->(command : Command, _on : Bool, value : String?) {
+        command.modify_window = Command.level("--modify-window", value)
+        nil
+      },
     }
 
     # What the transfer will do, built once every word is read.
@@ -739,6 +773,32 @@ module OpenRsyncCrystal
     # rsync's own attribute names as data as well. The count is what says which
     # of the two the options record gets.
     property xattrs_count : Int32 = 0
+
+    # `-U` and `--atimes` count, and so does `-y`/`--fuzzy`: the count is what
+    # the options record gets, and `--no-U`/`--no-y` take it back to nothing.
+    property atimes_count : Int32 = 0
+    property fuzzy_count : Int32 = 0
+
+    # `--append` and `--append-verify`, as one mode, and `--modify-window`, which
+    # is nil when no window was named.
+    property append_mode : Core::AppendMode = Core::AppendMode::Off
+    property modify_window : Int32? = nil
+
+    # `--usermap`, `--groupmap` and `--chown`, as the specs the record takes. A
+    # `--chown` user or group part is the matching map with `*` as its name, and
+    # the flags say which map a `--chown` set, because a conflict names it.
+    @usermap : String? = nil
+    @groupmap : String? = nil
+    @chown_user : Bool = false
+    @chown_group : Bool = false
+
+    # How many `-F` were given: one reads `.rsync-filter` files, two also keep
+    # those files out of the transfer.
+    @filter_merges : Int32 = 0
+
+    # The first `--info` word this port cannot honour, which is refused unless a
+    # later `NONE` silences it (stock reads the words in order).
+    @info_refusal : String? = nil
 
     @basedir : Array(String) = [] of String
     @base_mode : Core::BaseMode = Core::BaseMode::Off
@@ -925,6 +985,13 @@ module OpenRsyncCrystal
         log_format: @log_format,
         force_delete: @flags[:force_delete],
         from0: @flags[:from0],
+        append: @append_mode,
+        atimes: @atimes_count,
+        delay_updates: @flags[:delay_updates],
+        executability: @flags[:executability],
+        fuzzy: @fuzzy_count,
+        mkpath: @flags[:mkpath],
+        modify_window: @modify_window,
         files_from: !@files_from.nil?,
         # Only a list the *far end* opens is named in the record: a list this
         # side read is already in hand, and naming its file would put
@@ -972,11 +1039,32 @@ module OpenRsyncCrystal
           "the other copies attributes as data")
       end
 
+      # A doubled `-U` is rsync's other half as well: it also opens files without
+      # reading their access time (`--open-noatime`), which this port does not
+      # do for `-U`, so it is refused by name rather than half-honoured.
+      if @atimes_count > 1
+        raise UsageError.new(
+          "-UU is refused: rsync also opens files without reading their access " \
+          "time for it, which this port does not do (use -U alone)")
+      end
+
+      settle_core_refusals
       settle_protocol
       settle_inc_recurse
 
       @ssh = SshOptions.new(program: @rsh_program, extra_args: @rsh_words,
         connect_timeout: @connect_timeout)
+    end
+
+    # The combinations the core refuses for an option set (`--append` beside
+    # `--whole-file`, `--partial-dir` or `--delay-updates`, and a map spec that
+    # does not parse), answered here before a peer is spawned. The core's own
+    # refusal is the same, but only once a session exists.
+    private def settle_core_refusals : Nil
+      @options.refuse_inplace_conflicts!
+      @options.validate_id_maps!
+    rescue ex : Core::Error
+      raise UsageError.new(ex.message.to_s)
     end
 
     # A `--backup-dir` that names the destination's own directory is rsync's
@@ -1062,6 +1150,13 @@ module OpenRsyncCrystal
       if @inc_recurse_named && @inc_recurse_requested
         settle_floor(30, "cannot carry a chunked file list",
           "--inc-recursive needs a peer at protocol 30 or higher")
+      end
+      # An access time is a field of every entry, and below 28 the flag word that
+      # carries it is one byte with no bit for a repeated time (measured: stock
+      # fails mid-list at 27, after the server started).
+      if @atimes_count.positive?
+        settle_floor(28, "cannot carry access times",
+          "--atimes needs a peer at protocol 28 or higher")
       end
       return unless attributes?
 
