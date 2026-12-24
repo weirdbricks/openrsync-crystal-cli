@@ -9,8 +9,9 @@ module OpenRsyncCrystal
 
       The remote end is `[user@]host:path`; it is reached with ssh, which is
       `-e` and `--contimeout`'s business. A remote directory is a push and a
-      remote source is a pull. rsync daemon mode (`rsync://`, `host::module`)
-      is not supported.
+      remote source is a pull, and a single remote operand is listed. `host:`
+      is the remote login directory. rsync daemon mode (`rsync://`,
+      `host::module`) is not supported.
 
       \t[--archive, -a]                  same as -rlptgoD
       \t[--acls, -A] [--xattrs, -X] [--fake-super]

@@ -23,7 +23,7 @@ module OpenRsyncCrystal
     def run : Int32
       sources, sink = operands
       source_ends = sources.map { |word| Endpoint.parse(word) }
-      sink_end = Endpoint.parse(sink)
+      sink_end = sink.try { |word| Endpoint.parse(word) }
       remote = source_ends.select(&.remote?)
 
       mode, host = mode_and_host(source_ends, sink_end, remote)
@@ -31,6 +31,9 @@ module OpenRsyncCrystal
       check_name_list(host)
       source_ends = without_missing_args(mode, source_ends)
       names = names_for(source_ends.map(&.path))
+      # A listing has no sink, and what it would write there is never written:
+      # the list-only option is set (`Command`), so the local side only prints.
+      sink_path = sink_end.try(&.path) || "."
 
       started = Time.instant
       status =
@@ -40,9 +43,9 @@ module OpenRsyncCrystal
           # (measured), which is the whole point of the option.
           0
         elsif mode == :sender
-          push(host, sink_end.path, source_ends, names)
+          push(host, sink_path, source_ends, names)
         else
-          pull(host, source_ends.map(&.path), sink_end.path, names)
+          pull(host, source_ends.map(&.path), sink_path, names)
         end
       report(started)
       status
@@ -50,25 +53,26 @@ module OpenRsyncCrystal
 
     # The last operand is the sink and the rest are sources, as `fargs_parse()`
     # reads them. A remote sink makes us the sender; a remote source makes us
-    # the receiver; two remote ends have no peer in between.
-    private def operands : {Array(String), String}
+    # the receiver; two remote ends have no peer in between. A single operand is
+    # a listing of the remote source, as stock rsync reads it, so it has no sink.
+    private def operands : {Array(String), String?}
       words = @command.operands
-      if words.size < 2
+      if words.empty?
         raise UsageError.new("a source and a destination are required")
       end
+      return {words, nil} if words.size == 1
 
       {words[0..-2], words.last}
     end
 
-    private def mode_and_host(source_ends : Array(Endpoint), sink_end : Endpoint,
+    private def mode_and_host(source_ends : Array(Endpoint), sink_end : Endpoint?,
                               remote : Array(Endpoint)) : {Symbol, String}
-      if sink_end.remote? && !remote.empty?
+      if sink_end.try(&.remote?) && !remote.empty?
         raise UsageError.new("both source and destination cannot be remote")
       end
 
-      if sink_end.remote?
-        check_same_host(remote + [sink_end], sink_end.target)
-        return {:sender, sink_end.target}
+      if sink_end && sink_end.remote?
+        return {:sender, transfer_host([sink_end])}
       end
 
       if remote.empty?
@@ -81,20 +85,30 @@ module OpenRsyncCrystal
         raise UsageError.new("a pull cannot mix remote and local sources")
       end
 
-      host = remote.first.target
-      check_same_host(remote, host)
-      {:receiver, host}
+      {:receiver, transfer_host(remote)}
     end
 
-    # One ssh command reaches one host, so every remote operand has to name the
-    # same destination; openrsync refuses the mixture the same way.
-    private def check_same_host(ends : Array(Endpoint), host : String) : Nil
+    # The host the transfer runs on, which is the first remote operand's. One
+    # ssh command reaches one host, so every other remote operand has to name the
+    # same one, or none: an operand with no host (`:path`) takes the host the
+    # others name, as stock rsync reads it. A first operand with no host makes
+    # the host empty, and then any operand that names one is refused.
+    #
+    # A transfer that names no host at all is refused here, before anything is
+    # spawned. Stock rsync would hand ssh an empty host and fail there (exit
+    # 255); the core refuses an empty host before it builds the command, so the
+    # answer is the same refusal, with this command's usage status.
+    private def transfer_host(ends : Array(Endpoint)) : String
+      host = ends.first.target
       ends.each do |endpoint|
-        next if endpoint.target == host
+        next if endpoint.target.empty? || endpoint.target == host
 
-        raise UsageError.new(
-          "different remote host: #{endpoint.target} (the transfer runs on #{host})")
+        where = host.empty? ? "the first operand names no host" : "the transfer runs on #{host}"
+        raise UsageError.new("different remote host: #{endpoint.target} (#{where})")
       end
+      raise UsageError.new("empty remote host: no operand names a host") if host.empty?
+
+      host
     end
 
     # The reports are the receiving side's, and a remote receiver's never reach

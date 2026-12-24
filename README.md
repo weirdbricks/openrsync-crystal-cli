@@ -31,7 +31,9 @@ openrsync-crystal-cli -a example.org:/srv/src/ ~/backup    # pull
 openrsync-crystal-cli -a -e 'ssh -p 2222 -i ~/.ssh/id' ...  # ssh's own options
 ```
 
-The remote end is `[user@]host:path`. `-e` is one word, split on spaces and
+The remote end is `[user@]host:path`; `host:` alone is the login directory, and
+a single remote operand is listed instead of copied. A `:path` operand takes the
+host of the operand before it. `-e` is one word, split on spaces and
 tabs into ssh's argv exactly as the core splits it, so the shell has to quote
 it: `-e 'ssh -p 2222'`. Everything else about ssh (`~/.ssh/config`, agents,
 `ProxyJump`) comes from ssh's own configuration.

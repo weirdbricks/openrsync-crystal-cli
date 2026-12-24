@@ -245,6 +245,18 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   negotiation or a named method only a protocol-30 rsync knows. A caller that
   named a lower `--protocol` gets a usage error instead of having its choice
   overruled, and every method but `zstd` and `zlibx` is refused by name.
+- **One remote operand lists, and `:path` takes the host beside it.** A single
+  operand is listed with `--list-only` set. Stock sends no `--list-only` to the
+  peer for a bare operand and this port does; the lines printed are stock's byte
+  for byte either way (measured, recursive or not). `host:` is the
+  login directory and goes on the wire as `.`, for a pull and for a push. A
+  `:path` takes the host the first remote operand names, as stock reads it, and
+  when no operand names a host it is refused before anything is spawned: the core
+  refuses an empty host before it builds the command, where stock hands ssh an
+  empty host (exit 255 on a real ssh; through the stand-in it lists). A single
+  local operand is refused by name, where stock would list it locally. A trailing
+  `:path` after a `host:` source is refused as both ends remote, where stock reads
+  it as one more source (measured).
 - **`--protocol` takes only what the core speaks (27..33).** rsync accepts
   anything down to 20 and leaves older layouts to code this port does not have;
   a number outside the range is a usage error, refused before ssh is spawned.

@@ -815,7 +815,9 @@ module OpenRsyncCrystal
         cvs_exclude: @flags[:cvs_exclude],
         dirs: @flags[:dirs],
         prune_empty: @flags[:prune_empty],
-        list_only: @flags[:list_only],
+        # One operand is a listing, as stock rsync reads it, which is the
+        # list-only run too.
+        list_only: @flags[:list_only] || @operands.size == 1,
         fsync: @flags[:fsync],
         inplace: @flags[:inplace],
         partial_dir: @partial_dir,

@@ -78,16 +78,22 @@ class EndpointTest < Minitest::Test
     assert_equal "[notes]", endpoint.path
   end
 
-  def test_an_empty_host_is_a_syntax_error
-    error = assert_raises(UsageError) { Endpoint.parse(":/srv/dest") }
+  # `:path` is a remote end with no host of its own: the transfer gives it the
+  # host the other operands name (`Transfer`), and refuses it when none does.
+  def test_an_empty_host_is_a_remote_end_with_no_host
+    endpoint = Endpoint.parse(":/srv/dest")
 
-    assert_includes error.message.to_s, "empty remote host"
+    assert endpoint.remote?
+    assert_equal "", endpoint.target
+    assert_equal "/srv/dest", endpoint.path
   end
 
-  def test_an_empty_remote_path_is_a_syntax_error
-    error = assert_raises(UsageError) { Endpoint.parse("example.org:") }
+  # `host:` names the login directory, which is `.` on the wire, as stock sends it.
+  def test_an_empty_remote_path_is_the_login_directory
+    endpoint = Endpoint.parse("example.org:")
 
-    assert_includes error.message.to_s, "empty remote path"
+    assert_equal "example.org", endpoint.target
+    assert_equal ".", endpoint.path
   end
 
   def test_an_empty_operand_is_a_syntax_error

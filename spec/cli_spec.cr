@@ -42,8 +42,17 @@ class CLITest < Minitest::Test
     assert_includes diagnostics, "both ends are local"
   end
 
-  def test_a_single_operand_is_refused
+  # One remote operand is a listing (`ListInteropTest`); one local operand has no
+  # peer to list it, and no operand at all is a usage error.
+  def test_a_single_local_operand_is_refused
     status, _, diagnostics = run_cli(%w[src/])
+
+    assert_equal 1, status
+    assert_includes diagnostics, "both ends are local"
+  end
+
+  def test_no_operand_is_refused
+    status, _, diagnostics = run_cli([] of String)
 
     assert_equal 1, status
     assert_includes diagnostics, "a source and a destination are required"
