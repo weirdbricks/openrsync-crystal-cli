@@ -316,8 +316,14 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   client frames them. Measured against stock rsync 3.5.0 both ways: a push or a
   pull removes each source that landed (and one already up to date, the
   modern spelling), keeps the directories, removes nothing under `-n`, and
-  keeps a source it could not read, with status 23. `--remove-sent-files` is
-  not offered.
+  keeps a source it could not read, with status 23.
+- **`--remove-sent-files` is the other value of the same option, not an alias.**
+  `Command` reads both words into `removal` (1 for `--remove-source-files`, 2
+  for `--remove-sent-files`), and the word named last wins, as stock reads them
+  (measured in both orders, for a push and a pull). The value 2 removes only
+  what really landed: a source the sink already held (same bytes and stamp)
+  is kept, where the modern spelling removes it. Neither word has a `--no-`
+  form, which stock refuses as an unknown option.
 - **`--timeout=N` is stock's I/O deadline on both ends.** The peer's command
   line carries `--timeout=N` (a nonzero value only, as stock sends it), and this
   side's reads of the peer wait N seconds, the handshake included. A stalled

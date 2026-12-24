@@ -43,7 +43,7 @@ module OpenRsyncCrystal
       :acls, :fake_super, :dirs, :prune_empty, :list_only, :munge_links,
       :fsync, :preallocate, :open_noatime,
       :ignore_missing_args, :delete_missing_args, :inplace,
-      :executability, :delay_updates, :mkpath, :super_user, :remove_source_files,
+      :executability, :delay_updates, :mkpath, :super_user,
     }
 
     # rsync switches this port declines on purpose, with the reason. Each is a
@@ -337,6 +337,7 @@ module OpenRsyncCrystal
       "recursive"           => {:recursive, true},
       "relative"            => {:relative, true},
       "remove-source-files" => {:remove_source_files, true},
+      "remove-sent-files"   => {:remove_sent_files, true},
       "write-batch"         => {:write_batch, true},
       "only-write-batch"    => {:only_write_batch, true},
       "read-batch"          => {:read_batch, true},
@@ -788,6 +789,17 @@ module OpenRsyncCrystal
         command.read_info(value.to_s)
         nil
       },
+      # Stock reads the two as one value, 1 for `--remove-source-files` and 2 for
+      # `--remove-sent-files`, and the word named last wins (measured in both
+      # orders). Neither has a `--no-` form, so `on` is always true here.
+      remove_source_files: ->(command : Command, _on : Bool, _value : String?) {
+        command.removal = 1
+        nil
+      },
+      remove_sent_files: ->(command : Command, _on : Bool, _value : String?) {
+        command.removal = 2
+        nil
+      },
     }
 
     # What the transfer will do, built once every word is read.
@@ -1000,6 +1012,9 @@ module OpenRsyncCrystal
     # The first `--info` word this port cannot honour, which is refused unless a
     # later `NONE` silences it (stock reads the words in order).
     @info_refusal : String? = nil
+
+    # `--remove-source-files` (1) or `--remove-sent-files` (2), the last one named.
+    property removal : Int32 = 0
 
     @basedir : Array(String) = [] of String
     @base_mode : Core::BaseMode = Core::BaseMode::Off
@@ -1238,7 +1253,7 @@ module OpenRsyncCrystal
         copy_all_xattrs: @xattrs_count > 1,
         acls: @flags[:acls],
         fake_super: @flags[:fake_super],
-        remove_source_files: @flags[:remove_source_files] ? 1 : 0,
+        remove_source_files: @removal,
         timeout: @timeout,
         write_batch: @write_batch,
         only_write_batch: @only_write_batch,

@@ -130,6 +130,22 @@ class SwitchOptionsTest < Minitest::Test
     refute Command.parse(%w[src/ dest]).options.removes_sources?
   end
 
+  # `--remove-sent-files` is the other value of the same option, not an alias:
+  # the word named last wins, as stock reads the two (measured both ways), and
+  # neither has a `--no-` form.
+  def test_remove_sent_files_is_the_other_removal_value
+    assert_equal 2, Command.parse(%w[--remove-sent-files src/ dest]).options.remove_source_files
+    refute Command.parse(%w[--remove-sent-files src/ dest]).options.modern_removal?
+    assert_equal 1, Command.parse(%w[--remove-source-files src/ dest]).options.remove_source_files
+    assert_equal 1, Command.parse(%w[--remove-sent-files --remove-source-files src/ dest]).options.remove_source_files
+    assert_equal 2, Command.parse(%w[--remove-source-files --remove-sent-files src/ dest]).options.remove_source_files
+
+    %w[--no-remove-sent-files --no-remove-source-files].each do |word|
+      error = assert_raises(UsageError) { Command.parse([word, "src/", "dest"]) }
+      assert_includes error.message.to_s, "unknown option"
+    end
+  end
+
   # The two batch recordings and the replay parse into the record; the pairs
   # that cannot mean anything, and a name the core does not hold, are refused by
   # name before anything is spawned.
