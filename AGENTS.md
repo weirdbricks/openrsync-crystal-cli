@@ -329,5 +329,18 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   stock's protocol incompatibility does (measured at 19), not 1.
   The default is 32 (see above).
 
+- **`-v` and `-vv` print what stock's client prints, with these left out.** The
+  names a run moves, the `deleting`, list-header, `created directory`,
+  `skipping directory` and `skipping non-regular file` lines, the closing
+  summary (with ` (DRY RUN)`), and at `-vv` the `is uptodate` names, the delta
+  line and the `total:` totals all follow stock. Left out: the `opening
+  connection using:` line at `-vv` (the ssh command line stock echoes), and
+  everything `-vvv` adds (not measured). `-q` silences all of it, as stock's
+  does, but not the log file. Known order differences from stock remain: a
+  pull prints a skip line and a transferred name in list order where stock
+  prints the skip first and a transferred name once its data has arrived, and
+  a pull into a destination it creates names `./` (the `-i` line too), which
+  stock does not.
+
 [core]: https://github.com/weirdbricks/openrsync-crystal-core
 [ssh]: https://github.com/weirdbricks/openrsync-crystal-ssh

@@ -82,6 +82,47 @@ class PushItemizeInteropTest < Minitest::Test
     end
   end
 
+  # A link whose time moved is `t` from protocol 30 and `T` at 29, as stock's
+  # client prints it (measured at 29, 30 and 32 with a stock server).
+  def test_a_moved_link_time_is_t_from_30_and_not_set_at_29
+    with_trees do |source, dest, program|
+      first, _, diagnostics = run_cli(["-a", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, first, diagnostics
+      link = File.join(dest, "hello.link")
+
+      Process.run("touch", ["-h", "-d", "2001-01-01", link])
+      status, output, diagnostics = run_cli(
+        ["-ai", "--protocol=30", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, status, diagnostics
+      assert_equal ".L..t...... hello.link -> hello.txt\n", output
+
+      Process.run("touch", ["-h", "-d", "2001-01-01", link])
+      status, output, diagnostics = run_cli(
+        ["-ai", "--protocol=29", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, status, diagnostics
+      assert_equal ".L..T...... hello.link -> hello.txt\n", output
+    end
+  end
+
+  # Without `%i` a file is named only when its data or its link moved, and a
+  # directory whenever one of its attributes did: a file whose mode alone moved
+  # is left out, as stock leaves it (measured).
+  def test_a_format_without_i_names_what_moved_and_a_directory_whose_attributes_did
+    with_trees do |source, dest, program|
+      first, _, diagnostics = run_cli(["-a", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, first, diagnostics
+      File.write(File.join(dest, "hello.txt"), "a longer hello\n")
+      File.chmod(File.join(dest, "sub", "nested.txt"), 0o600)
+      File.chmod(File.join(dest, "sub"), 0o700)
+
+      status, output, diagnostics = run_cli(
+        ["-a", "--out-format=%n", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_equal "hello.txt\nsub/\n", output
+    end
+  end
+
   # A removal is the peer's, and stock names it before the transfer it precedes.
   def test_a_deletion_is_named_before_the_transfer
     with_trees do |source, dest, program|
@@ -122,6 +163,39 @@ class PushItemizeInteropTest < Minitest::Test
       assert_equal 0, status, diagnostics
       assert_includes output, "<f+++++++++ hello.txt\n"
       refute File.exists?(target), "a dry run made #{target}"
+    end
+  end
+
+  # `-q` silences the item lines on the caller's output, and the log file still
+  # takes them (stock prints nothing with `-q` and logs the same lines).
+  def test_quiet_silences_the_item_lines_but_not_the_log_file
+    with_trees do |source, dest, program|
+      log = File.join(File.dirname(source), "quiet.log")
+
+      status, output, diagnostics = run_cli(
+        ["-aiq", "--log-file=#{log}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_empty output
+      assert_includes File.read(log), "] <f+++++++++ hello.txt\n"
+    end
+  end
+
+  # A dry run's log holds its opening and closing lines and no item: stock's log
+  # of `-n` has the same two lines around nothing (measured at push and pull).
+  def test_a_dry_run_log_holds_only_its_opening_and_closing_lines
+    with_trees do |source, dest, program|
+      log = File.join(File.dirname(source), "dry.log")
+
+      status, _, diagnostics = run_cli(
+        ["-ai", "-n", "--log-file=#{log}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      texts = File.read(log).lines.map(&.split("] ", 2).last.chomp)
+      assert_equal 2, texts.size, texts.join("\n")
+      assert_equal "building file list", texts.first
+      assert texts.last.starts_with?("sent "), texts.last
+      assert_includes texts.last, "  total size "
     end
   end
 

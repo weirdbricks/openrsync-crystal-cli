@@ -1074,6 +1074,7 @@ module OpenRsyncCrystal
         max_alloc_arg: @max_alloc_arg,
         out_format: @out_format,
         itemize_all: @itemize_all,
+        verbose: @verbose,
         log_file: @log_file,
         log_format: @log_format,
         force_delete: @flags[:force_delete],
