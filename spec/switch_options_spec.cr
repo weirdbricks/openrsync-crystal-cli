@@ -123,11 +123,17 @@ class SwitchOptionsTest < Minitest::Test
     Command.parse(["--info=flist0,copy0", "src/", "dest"])
   end
 
-  # `--remove-source-files` and the batch switches are refused by name, with the
-  # reason that is still true: their sessions need what the transport does not
-  # pass yet.
-  def test_remove_source_files_and_batches_are_refused
-    %w[--remove-source-files --write-batch=b --only-write-batch=b --read-batch=b].each do |word|
+  # `--remove-source-files` is a session option now: the record says the sender
+  # removes, and nothing else changes.
+  def test_remove_source_files_is_an_option
+    assert Command.parse(%w[--remove-source-files src/ dest]).options.removes_sources?
+    refute Command.parse(%w[src/ dest]).options.removes_sources?
+  end
+
+  # The batch switches are refused by name, with the reason that is still true:
+  # their sessions need what the transport does not pass yet.
+  def test_batches_are_refused
+    %w[--write-batch=b --only-write-batch=b --read-batch=b].each do |word|
       error = assert_raises(UsageError) { Command.parse([word, "src/", "dest"]) }
       assert_includes error.message.to_s, "#{word.split("=").first} is refused"
     end

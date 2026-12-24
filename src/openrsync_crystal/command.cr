@@ -41,7 +41,7 @@ module OpenRsyncCrystal
       :acls, :fake_super, :dirs, :prune_empty, :list_only,
       :fsync, :preallocate, :open_noatime,
       :ignore_missing_args, :delete_missing_args, :inplace, :human_readable,
-      :executability, :delay_updates, :mkpath, :super_user,
+      :executability, :delay_updates, :mkpath, :super_user, :remove_source_files,
     }
 
     # rsync switches this port declines on purpose, with the reason. Each is a
@@ -55,8 +55,6 @@ module OpenRsyncCrystal
       # "unknown option" and exits 1 — and the list's order is the protocol's
       # rather than the sort implementation's in any case, so there is nothing
       # to ask for.
-      "remove-source-files" => "its session needs generator_messages, which the " \
-                               "ssh transport does not pass to the session yet",
       "write-batch" => "a batch file is recorded by the session, which the ssh " \
                        "transport does not yet let this side ask for",
       "only-write-batch" => "a batch file is recorded by the session, which the ssh " \
@@ -304,6 +302,7 @@ module OpenRsyncCrystal
       "quiet"               => {:quiet, true},
       "recursive"           => {:recursive, true},
       "relative"            => {:relative, true},
+      "remove-source-files" => {:remove_source_files, true},
       "rsh"                 => {:rsh, true},
       "rsync-path"          => {:rsync_path, true},
       "safe-links"          => {:safe_links, true},
@@ -1080,6 +1079,7 @@ module OpenRsyncCrystal
         copy_all_xattrs: @xattrs_count > 1,
         acls: @flags[:acls],
         fake_super: @flags[:fake_super],
+        remove_source_files: @flags[:remove_source_files] ? 1 : 0,
       )
 
       # The one combination of the attribute switches that cannot mean
