@@ -23,7 +23,7 @@ class CLITest < Minitest::Test
     assert_equal 0, status
     assert_includes output, "openrsync-crystal-cli 0.1.0"
     assert_includes output, "protocol 27..33"
-    assert_includes output, "default 27"
+    assert_includes output, "default 32"
   end
 
   def test_an_unknown_switch_is_a_syntax_error

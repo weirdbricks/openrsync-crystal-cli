@@ -234,14 +234,13 @@ class CommandTest < Minitest::Test
   end
 
   # `-z` asks for the bytes to be compressed. The method is zlibx, negotiated
-  # over the protocol-30 name lists, so the announcement is raised to 30 when
-  # the caller did not pick a version.
-  def test_compression_turns_on_and_raises_the_protocol_to_30
+  # over the protocol-30 name lists, which the default announcement (32) carries.
+  def test_compression_turns_on_at_the_default_protocol
     command = Command.parse(%w[-z src/ dest])
 
     assert command.options.compress
     assert command.compression?
-    assert_equal 30, command.protocol
+    assert_equal 32, command.protocol
   end
 
   def test_a_named_protocol_is_not_raised_by_compression
@@ -292,7 +291,7 @@ class CommandTest < Minitest::Test
     assert_equal 9, command.compress_level
     assert command.compression?
     assert command.options.compress
-    assert_equal 30, command.protocol
+    assert_equal 32, command.protocol
   end
 
   def test_a_negative_compress_level_is_kept_for_the_library_to_clamp
@@ -314,9 +313,9 @@ class CommandTest < Minitest::Test
   end
 
   # `--protocol` picks the version this side announces; the default is the one
-  # the port was written for, and every version the core speaks is accepted.
-  def test_the_default_protocol_is_the_oldest_one
-    assert_equal 27, Command.parse(%w[src/ dest]).protocol
+  # stock rsync 3.5.0 announces, and every version the core speaks is accepted.
+  def test_the_default_protocol_is_stock_rsyncs
+    assert_equal 32, Command.parse(%w[src/ dest]).protocol
   end
 
   def test_a_protocol_is_read_from_the_option

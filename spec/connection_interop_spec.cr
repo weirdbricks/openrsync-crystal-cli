@@ -159,4 +159,82 @@ class ConnectionInteropTest < Minitest::Test
       end
     end
   end
+
+  # A default run asks for the chunked list without a switch, as stock rsync
+  # does: the default announcement (32) carries the letter, so the peer is asked
+  # for it on the command line with no `--inc-recursive` given.
+  def test_a_default_run_asks_for_the_chunked_list
+    expected = "-#{Core::Session.capability_string(32, negotiate: true, inc_recurse: true)}"
+
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        assert_includes File.read(log), expected
+      end
+    end
+  end
+
+  # An untimed `--delete` is a delete during the transfer from protocol 30 on,
+  # as stock settles it (its own command line says a bare `--delete`, which the
+  # core spells as the timing it settles to).
+  def test_a_default_delete_is_during_the_transfer
+    with_trees do |source, dest, program|
+      File.write(File.join(dest, "stale.txt"), "old\n")
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--delete", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        assert_includes File.read(log), "--delete-during"
+        refute_includes File.read(log), "--delete-before"
+      end
+    end
+  end
+
+  # A stand-in whose stock peer announces protocol 27: the remote `rsync --server`
+  # is given `--protocol=27`, which a stock server takes as its own version, so
+  # the two ends settle below the 32 this port announces.
+  PEER_AT_27 = STAND_IN.sub(
+    "exec /bin/sh -c \"$*\"\n",
+    "exec /bin/sh -c \"$(printf '%s' \"$*\" | sed 's/^rsync --server/rsync --protocol=27 --server/')\"\n")
+
+  # A peer that announces less is not refused: the default run settles at 27 and
+  # moves the same tree in both directions.
+  def test_a_default_run_against_a_peer_at_27_moves_the_tree_both_ways
+    with_trees(PEER_AT_27) do |source, dest, program|
+      status, _, diagnostics = run_cli(["-a", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_same_tree source, dest
+
+      pulled = File.join(File.dirname(source), "pulled")
+      Dir.mkdir_p(pulled)
+      status, _, diagnostics = run_cli(["-a", "-e", program, "host:#{source}/", pulled])
+
+      assert_equal 0, status, diagnostics
+      assert_same_tree source, pulled
+    end
+  end
+
+  # A named lower `--protocol` cannot carry the default request, so the request
+  # is dropped and the run goes on: no refusal, and no letter on the command line.
+  def test_a_named_lower_protocol_drops_the_default_request_quietly
+    expected = "-#{Core::Session.capability_string(30, negotiate: true, inc_recurse: true)}"
+
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--protocol=27", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        refute_includes File.read(log), expected
+      end
+    end
+  end
 end

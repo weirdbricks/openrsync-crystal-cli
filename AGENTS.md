@@ -82,17 +82,17 @@ capability string of its own.
   (`ServerArgs.protected_arguments` → `Handshake.client(arguments:)`), so the
   flag and the list travel together and a peer is never told `-s` without them.
   `--no-secluded-args` clears the flag.
-- **`--inc-recursive`** sets `Command#inc_recurse_requested?`, and `finish`
-  settles `Command#inc_recurse?` from the core's
-  `ServerArgs.asks_for_inc_recurse?` — through the ssh shard's
-  `Command.asks_inc_recurse?`, which is that same predicate plus the one
-  refusal a chunked list needs (below protocol 30 there is no capability string
-  to carry the `i`). The switch raises the default protocol to 30 the way `-z`
-  and `-X` do, and a caller that named a lower `--protocol` is refused by name
-  at parse time. The answer is then passed to the transport, which builds both
-  the letter and `Session.new(inc_recurse_requested:)` from it. **Never
-  re-derive it**: two answers to that question is one side reading a chunked
-  stream as a single list. `--no-inc-recursive` clears the request.
+- **`--inc-recursive`** is on by default, as stock rsync has it. `Command` holds
+  the request (`inc_recurse_requested?`) and whether the switch was named
+  (`inc_recurse_named?`). `finish` settles `Command#inc_recurse?` from the
+  protocol alone: a named `--inc-recursive` below 30 is refused by name at parse
+  time, and a default request below 30 is dropped silently. The direction is the
+  transport's: it narrows the request with the core's
+  `ServerArgs.asks_for_inc_recurse?` (through the ssh shard's
+  `Command.asks_inc_recurse?`) and builds both the letter and
+  `Session.new(inc_recurse_requested:)` from that answer. **Never re-derive
+  it**: two answers to that question is one side reading a chunked stream as a
+  single list. `--no-inc-recursive` clears the request.
 - **`--checksum-choice=NAME`/`--cc=NAME`** sets `Command#checksum_choice`, which
   goes into `Options` as well as to the session. The names are rsync's menu
   (`xxh128 xxh3 xxh64 md5 md4`, `Command::CHECKSUM_CHOICES`) read through the
@@ -109,7 +109,8 @@ and `spec/checksum_interop_spec.cr`:
 |---|---|---|
 | `-a -s` push | `rsync --server -slogDtpre.iLsfxCIvu`, then `rsync\0.\0<dest>\0\0` on the connection | `rsync --server … -t -s`, then the same word list |
 | `-a -s` pull | `rsync --server --sender -slogDtpre.iLsfxCIvu`, then `rsync\0.\0<src>/\0\0` | `rsync --server --sender … -t -s`, then the same word list |
-| `-a --inc-recursive` (raises to 30) | `-e.iLsfxCIvu` in the letters | `-e.ifxCv` (same `i`) |
+| `-a --delete` (announces 32, asks for the chunked list) | `--server -logDtpre.iLsfxCIvu --delete .` | `--server --delete-during -g -l -o -p -D -r -t -e.ifxCv .` (same `i`; see below) |
+| `-a --protocol=27` | no letter, exit 0 | no letter, exit 0 (the default request is dropped quietly) |
 | `-a --inc-recursive --protocol=27` | letter dropped silently, exit 0 | refused by name, exit 1, nothing spawned |
 | `-a --checksum-choice=xxh64` | `--checksum-choice=xxh64` | `--checksum-choice xxh64` (a stock server reads both) |
 | `-a --cc=auto` | nothing written | nothing written |
@@ -178,13 +179,21 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   peer's non-data frames (the wire keeps them, bounded, but nothing prints
   them), so a push would silently print nothing. A format this port cannot fill
   is refused at parse time as well, where stock rsync drops the escape.
-- **`--inc-recursive` below protocol 30 is refused, not dropped.** The `i`
-  letter travels in the protocol-30 capability string, so a request made at 27
-  can only be honoured by ignoring it. Stock rsync 3.5.0 ignores it silently
+- **A named `--inc-recursive` below protocol 30 is refused, not dropped.** The
+  `i` letter travels in the protocol-30 capability string, so a request made at
+  27 can only be honoured by ignoring it. Stock rsync 3.5.0 ignores it silently
   (measured: the same command line runs, exits 0 and writes no `i`); this port
-  raises the default to 30 instead, and a caller that named a lower
-  `--protocol` gets a usage error before anything is spawned, because a
-  transfer that is not the one asked for is worse than a refusal.
+  gives a caller that named a lower `--protocol` a usage error before anything
+  is spawned, because a transfer that is not the one asked for is worse than a
+  refusal. The default request is not a named one, so it is dropped quietly
+  there, as stock drops it.
+- **The default protocol is 32, stock 3.5.0's announcement, and it is the CLI's
+  own constant** (`Command::DEFAULT_PROTOCOL`), not the core's
+  `Session::DEFAULT_PROTOCOL`. A peer that announces less settles the transfer
+  lower; a stock server at 27 (through the stand-in with `--protocol=27`) moves
+  the same tree on push and pull. Two spellings differ from stock because the
+  core writes the command line: an untimed `--delete` is `--delete-during` (the
+  timing stock settles it to) and the `-e` letters are the core's own set.
 - **`--checksum-choice` is written as two words on the peer's command line.**
   Stock rsync 3.5.0 writes `--checksum-choice=xxh64`; this port's builder writes
   `--checksum-choice xxh64`, the form rsync's own `server_options()` uses for a
@@ -195,12 +204,12 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   already in. The second names the transfer digest and the `--checksum` digest
   apart, and this port has one digest for both, so it is refused by name rather
   than half-honoured.
-- **`-m` raises the default protocol to 29, whichever end prunes.** A stock
-  rsync 3.5.0 receiver refuses `--prune-empty-dirs` on its own command line
-  below 29, and the version is one number for both ends here, so a `-m` pull
-  that named `--protocol=27` is refused even though rsync would let it run its
-  own pruning locally. The alternative was a direction-dependent floor, and the
-  direction is not known while argv is being read.
+- **`-m` needs protocol 29, whichever end prunes.** A stock rsync 3.5.0
+  receiver refuses `--prune-empty-dirs` on its own command line below 29, and
+  the version is one number for both ends here, so a `-m` pull that named
+  `--protocol=27` is refused even though rsync would let it run its own pruning
+  locally. The alternative was a direction-dependent floor, and the direction is
+  not known while argv is being read.
 - **A directory option that names the destination's own directory is settled
   here.** `--partial-dir=.` is rsync's spelling of "beside the destination",
   which is the plain `--partial`-flag; `--backup-dir=.` (or an empty value) is
@@ -226,22 +235,20 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   because only this side knows which end that is.
 - **`-e` is one word here too.** The shell has to quote it, exactly as
   openrsync expects, because the core splits it the same way.
-- **`-X` and `-A` raise the default protocol to 30**, and `-z` does too, for
-  the reasons above and below. An attribute block is written with the
-  byte-reduced integers 30 added, so a run asking for one announces 30 unless
-  the caller named a version; a caller that named a lower one is refused by
-  name before anything is spawned, where rsync fails mid-handshake with a
-  protocol error (measured: `rsync -a -X --protocol=27` exits 2 after the
-  server started).
-- **`-z` raises the default protocol to 30.** Compression exists only over the
-  protocol-30 negotiation or a named method only a protocol-30 rsync knows, so
-  a bare `-z` announces 30 rather than 27. A caller that named a lower
-  `--protocol` gets a usage error instead of having its choice overruled, and
-  every method but `zstd` and `zlibx` is refused by name.
+- **`-X` and `-A` need protocol 30**, and `-z` does too, for the reasons above
+  and below. An attribute block is written with the byte-reduced integers 30
+  added, which the default announcement carries; a caller that named a lower
+  `--protocol` is refused by name before anything is spawned, where rsync fails
+  mid-handshake with a protocol error (measured: `rsync -a -X --protocol=27`
+  exits 2 after the server started).
+- **`-z` needs protocol 30.** Compression exists only over the protocol-30
+  negotiation or a named method only a protocol-30 rsync knows. A caller that
+  named a lower `--protocol` gets a usage error instead of having its choice
+  overruled, and every method but `zstd` and `zlibx` is refused by name.
 - **`--protocol` takes only what the core speaks (27..33).** rsync accepts
   anything down to 20 and leaves older layouts to code this port does not have;
   a number outside the range is a usage error, refused before ssh is spawned.
-  The default stays 27, so a newer version is a caller's explicit choice.
+  The default is 32 (see above).
 
 [core]: https://github.com/weirdbricks/openrsync-crystal-core
 [ssh]: https://github.com/weirdbricks/openrsync-crystal-ssh

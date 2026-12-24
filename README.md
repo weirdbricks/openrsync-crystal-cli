@@ -12,10 +12,10 @@ grammar, the direction, and the exit status.
 
 It is **not** an official openrsync project, and it is **not** a complete
 `rsync`: it speaks protocols 27 to 33, remote-shell mode only, and the default
-is the oldest of that range. Individual switches have their own floor — `-z`,
+is stock rsync 3.5.0's, 32. Individual switches have their own floor — `-z`,
 the attribute switches and `--inc-recursive` need 30, `--prune-empty-dirs` needs
-29 — and each raises the announcement to it unless a lower `--protocol` was
-named, which is refused instead.
+29 — which the default meets; a lower `--protocol` that was named is refused
+instead.
 
 ## Status
 
@@ -38,7 +38,7 @@ it: `-e 'ssh -p 2222'`. Everything else about ssh (`~/.ssh/config`, agents,
 
 ### Protocol version
 
-The default is 27, the version openrsync itself speaks. `--protocol=28` to
+The default is 32, the version stock rsync 3.5.0 announces. `--protocol=28` to
 `--protocol=33` asks for a newer one; the transfer settles on the lower of what
 the two ends announce, so a peer older than the request simply gets its own
 version. A number outside that range is refused before anything is spawned,
@@ -67,8 +67,9 @@ flag goes to the transport rather than being kept here.
 
 `--inc-recursive` asks for the file list to arrive in chunks during the transfer
 (rsync's `i` capability). The letter travels in the protocol-30 capability
-string, so the switch raises the default announcement to 30 and a caller that
-named a lower `--protocol` is refused by name before anything is spawned. (Stock
+string, so a named `--inc-recursive` is refused by name before anything is
+spawned when a lower `--protocol` was named. It is on by default, and a default
+request a lower `--protocol` cannot carry is dropped quietly. (Stock
 rsync 3.5.0 drops the letter silently below 30 — measured: the same command line
 runs, exits 0 and writes no `i` — which leaves the caller with a transfer that
 is not the one they asked for.) What a run really asks for is the core's own
@@ -110,9 +111,8 @@ the `C` letter asks the peer for the same. `--force` lets a receiving side
 delete a directory it has to replace, and travels to a receiving peer only.
 
 `--prune-empty-dirs` needs protocol 29, which is the first version whose peer
-accepts the option on its own command line; the switch raises the default
-announcement to 29, and a caller that named a lower `--protocol` is refused by
-name. `--use-qsort` is refused by name too: rsync 3.5.0 removed it (it answers
+accepts the option on its own command line; the switch needs 29, and a caller
+that named a lower `--protocol` is refused by name. `--use-qsort` is refused by name too: rsync 3.5.0 removed it (it answers
 "unknown option" and exits 1), and the order of a list is the protocol's here
 whatever a caller asks.
 
@@ -226,9 +226,9 @@ own. The ACL half of `--fake-super` is not implemented by the core, so a
 fake-super receiver applies an ACL through `-A`'s ordinary path and stores none.
 
 Both attribute switches need protocol 30, which is the version that spells an
-attribute block with byte-reduced integers. `-X` and `-A` therefore raise the
-announcement to 30 when no `--protocol` was named, and a caller that named a
-lower one is refused before anything is spawned — rsync itself fails later,
+attribute block with byte-reduced integers. `-X` and `-A` therefore need 30,
+which the default announcement meets, and a caller that named a lower one is
+refused before anything is spawned — rsync itself fails later,
 mid-handshake, with a protocol error.
 
 An attribute name can be filtered with rsync's `x` rule modifier:

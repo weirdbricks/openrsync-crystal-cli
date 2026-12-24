@@ -23,7 +23,7 @@ class ConnectionOptionTest < Minitest::Test
     [clustered, separate].each do |command|
       assert command.protect_args?
       assert command.options.recursive
-      assert_equal 27, command.protocol
+      assert_equal 32, command.protocol
     end
   end
 
@@ -45,7 +45,7 @@ class ConnectionOptionTest < Minitest::Test
 
     refute command.protect_args?
     assert command.options.recursive
-    assert_equal 27, command.protocol
+    assert_equal 32, command.protocol
   end
 
   # A `--no-` form is the state after it, not before it: the words are read in
@@ -56,13 +56,31 @@ class ConnectionOptionTest < Minitest::Test
     refute command.protect_args?
   end
 
-  # `--inc-recursive` raises the announcement to 30 the way `-z` and `-X` do:
-  # the letter travels in the protocol-30 capability string, so a run that did
-  # not name a version has to announce one that can carry it.
-  def test_inc_recursive_raises_the_default_protocol
+  # Incremental recursion is asked for by default, as stock rsync asks for it:
+  # the letter travels in the protocol-30 capability string, and the default
+  # announcement (32, stock's) carries it. The switch changes nothing else.
+  def test_inc_recursive_is_on_by_default
+    command = Command.parse(%w[-a src/ dest])
+
+    assert_equal 32, command.protocol
+    assert command.inc_recurse_requested?
+    assert command.inc_recurse?
+  end
+
+  # A default request is not a named one, so a lower `--protocol` drops it
+  # without a word: no protocol floor is asked of a switch nobody gave.
+  def test_a_default_request_is_dropped_silently_below_protocol_30
+    command = Command.parse(%w[-a --protocol=27 src/ dest])
+
+    assert command.inc_recurse_requested?
+    refute command.inc_recurse?
+    assert_equal 27, command.protocol
+  end
+
+  def test_inc_recursive_named_keeps_the_default_protocol
     command = Command.parse(%w[-a --inc-recursive src/ dest])
 
-    assert_equal 30, command.protocol
+    assert_equal 32, command.protocol
     assert command.inc_recurse_requested?
     assert command.inc_recurse?
   end
@@ -100,7 +118,7 @@ class ConnectionOptionTest < Minitest::Test
     [%w[-a --delete-before], %w[-d]].each do |words|
       command = Command.parse(words + %w[--inc-recursive src/ dest])
 
-      assert_equal 30, command.protocol, words.join(" ")
+      assert_equal 32, command.protocol, words.join(" ")
       assert command.inc_recurse_requested?, words.join(" ")
       assert command.inc_recurse?, words.join(" ")
     end
@@ -111,7 +129,7 @@ class ConnectionOptionTest < Minitest::Test
 
     refute command.inc_recurse_requested?
     refute command.inc_recurse?
-    assert_equal 27, command.protocol
+    assert_equal 32, command.protocol
     assert_equal ["src/", "dest"], command.operands
   end
 

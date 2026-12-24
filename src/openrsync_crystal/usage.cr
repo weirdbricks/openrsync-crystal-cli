@@ -73,20 +73,19 @@ module OpenRsyncCrystal
       \t[--no-whole-file] [--no-partial] [--no-inc-recursive] [--no-secluded-args]
 
       Compression is `zstd`, `lz4` (when liblz4 is installed), `zlibx` or the
-      legacy `zlib`, and needs `--protocol` 30 or higher, which `-z` raises the
-      default to. rsync daemon mode is not implemented.
+      legacy `zlib`, and needs `--protocol` 30 or higher. rsync daemon mode is
+      not implemented.
       `--protocol` takes one of #{Core::Session::SUPPORTED_MIN}..#{Core::Session::SUPPORTED_MAX}
       and the two ends settle on the lower of their announcements; without it
-      this side announces #{Core::Session::DEFAULT_PROTOCOL}, or 30 when `-z` asks
-      for compression.
+      this side announces #{Command::DEFAULT_PROTOCOL}, as stock rsync does.
 
       `--iconv` is refused by name rather than read: this port declines name
       conversion deliberately and never sends the peer's charset, so nothing
       crosses the wire that a stock peer would have to convert.
 
       `-X` and `-A` carry extended attributes and access control lists, and a
-      doubled `-X` is rsync's copy-all mode. Both need protocol 30 and raise
-      the default to it.
+      doubled `-X` is rsync's copy-all mode. Both need protocol 30 or higher,
+      and a named lower `--protocol` is refused.
 
       `--checksum-choice` takes one of #{Command::CHECKSUM_CHOICES.join(", ")},
       rsync's own menu, and puts it on the peer's command line: both ends then
@@ -96,8 +95,8 @@ module OpenRsyncCrystal
       switches and sends the rest of it — the value options, the full stop and
       the paths — over the connection instead, so a name with a space or a
       shell character arrives as it is. `--inc-recursive` asks for the file
-      list to arrive in chunks during the transfer; it needs `--protocol` 30 or
-      higher, which it raises the default to when no version was named, and its
+      list to arrive in chunks during the transfer, which is the default; it
+      needs `--protocol` 30 or higher, and a named lower one is refused. Its
       `--no-` form asks for the single list every other run carries.
       TEXT
 
