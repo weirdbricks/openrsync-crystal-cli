@@ -50,6 +50,9 @@ module OpenRsyncCrystal
     # real rsync option, so "unknown option" would be the wrong answer: the
     # port has decided not to have it, and a caller is owed that decision
     # rather than a spelling complaint.
+    DAEMON_ONLY = "it is for an rsync daemon connection, and this port reaches a " \
+                  "host over ssh only"
+
     DECLINED = {
       "iconv" => "this port declines it deliberately and the peer's own charset " \
                  "is never sent; convert the names on either end instead",
@@ -65,7 +68,23 @@ module OpenRsyncCrystal
                             "transport does not yet let this side ask for",
       "read-batch" => "replaying a batch needs a local destination with no peer, " \
                       "which this command does not have yet",
-      "trust-sender" => "trusting the sender's list would skip the name checks " \
+      # Measured: stock 3.5.0 built without creation times answers `--crtimes`
+      # and `-N` with "This rsync does not support --crtimes (-N)" and exits 1.
+      "crtimes"      => "this port neither reads nor writes creation times",
+      "copy-devices" => "it copies a device's contents into a regular file, which " \
+                        "this port does not do",
+      "write-devices" => "it writes a transfer into a device file, which this port " \
+                         "does not do",
+      # Daemon options: stock takes them for a plain transfer and ignores them,
+      # and `--password-file` is refused by stock outside a daemon (measured). This
+      # port makes no daemon connection, so each one would do nothing it asks.
+      "address"       => DAEMON_ONLY,
+      "port"          => DAEMON_ONLY,
+      "sockopts"      => DAEMON_ONLY,
+      "early-input"   => DAEMON_ONLY,
+      "no-motd"       => DAEMON_ONLY,
+      "password-file" => DAEMON_ONLY,
+      "trust-sender"  => "trusting the sender's list would skip the name checks " \
                         "this port keeps on every list, so the switch is refused " \
                         "rather than taken",
       "insecure-links" => "this port has no link checks to switch off, so the " \
@@ -1032,6 +1051,9 @@ module OpenRsyncCrystal
       while position < word.size
         char = word[position]
         position += 1
+        if char == 'N'
+          raise UsageError.new("-N is refused: #{DECLINED["crtimes"]}")
+        end
         key = SHORT[char]?
         raise UsageError.new("unknown option -#{char}") if key.nil?
 

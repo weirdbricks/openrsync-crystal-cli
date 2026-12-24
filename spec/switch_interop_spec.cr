@@ -152,6 +152,16 @@ class SwitchInteropTest < Minitest::Test
     assert Command.parse(%w[--old-args -s src/ host:dest]).protect_args?
   end
 
+  # The switches this port cannot do are refused by name before anything is
+  # spawned, whichever spelling they came in (`-N` is the short form).
+  def test_switches_this_port_cannot_do_are_refused_by_name
+    %w[--crtimes -N --copy-devices --write-devices --address=1.2.3.4 --port=873
+      --sockopts=SO_KEEPALIVE --early-input=/x --no-motd --password-file=/x].each do |word|
+      error = assert_raises(UsageError) { Command.parse([word, "src/", "host:dest"]) }
+      assert_includes error.message.to_s, "is refused", word
+    end
+  end
+
   # `-U` is carried by the file list in both directions, so the peer is told
   # about it whichever way the transfer runs.
   def test_atimes_travel_in_both_directions

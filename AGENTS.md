@@ -302,6 +302,14 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
 - **`-M`/`--remote-option` goes on the peer's command line as given.** Each word
   is shell-quoted as one word, and nothing in this port reads it, so a word the
   peer refuses (`--foo`) fails the run as it does under stock.
+- **Refused by name, as stock refuses or would do nothing useful here.**
+  `--crtimes`/`-N` (creation times are not carried; stock's own build without
+  them refuses the same way, measured), `--copy-devices` and `--write-devices`
+  (no device contents are copied or written), and the daemon options `--address`,
+  `--port`, `--sockopts`, `--early-input`, `--no-motd` and `--password-file`
+  (stock takes most of them for a plain transfer and refuses `--password-file`
+  outside a daemon; this port makes no daemon connection). `--copy-as` is not
+  examined here and stays "unknown option".
 - **Client-only switches, taken and not sent.** `--old-args` (same as
   `--no-secluded-args`), `--blocking-io`, `--outbuf=N|L|B`,
   `--compress-threads=N` and `--stderr=errors` change nothing this port writes:
