@@ -288,6 +288,12 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   this port does not print (NAME, DEL, ALL, PROGRESS2, HELP, ...) is refused by
   name, and an unknown word is refused as stock refuses it. The levels are not
   sent to the peer, which stock does for some of them.
+- **`--chmod=SPEC` is applied by the two ends, never sent.** Stock rsync does
+  not put `--chmod` on the peer's command line (measured), so the core edits the
+  list: the sender where it builds each chunk, the receiver where it reads each
+  mode. Specs are read as stock reads them, and each `--chmod` option is checked
+  on its own and applied in order. One measured quirk is not copied: with `o=ts`
+  in one piece stock leaves the sticky bit as it was, and this port sets it.
 - **`-y` needs protocol 29 and `-U` needs 28, refused before a peer is spawned.**
   Stock fails in the handshake (exit 2) or mid-list (exit 22) at a lower named
   protocol; this port answers with exit 1 first, as it does for `-X`.

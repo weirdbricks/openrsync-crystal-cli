@@ -24,7 +24,7 @@ module OpenRsyncCrystal
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
       :partial_dir, :checksum_choice, :time_limit, :modify_window, :info,
-      :usermap, :groupmap, :chown,
+      :usermap, :groupmap, :chown, :chmod,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -244,6 +244,7 @@ module OpenRsyncCrystal
       "append"              => {:append, true},
       "append-verify"       => {:append_verify, true},
       "atimes"              => {:atimes, true},
+      "chmod"               => {:chmod, true},
       "chown"               => {:chown, true},
       "delay-updates"       => {:delay_updates, true},
       "executability"       => {:executability, true},
@@ -671,6 +672,12 @@ module OpenRsyncCrystal
         command.chown(value)
         nil
       },
+      # `--chmod` may be given more than once, and the edits apply in the order
+      # they were named (each one is read on its own, as stock reads it).
+      chmod: ->(command : Command, _on : Bool, value : String?) {
+        command.chmod_spec = Command.chmod(value, command.chmod_spec)
+        nil
+      },
       info: ->(command : Command, _on : Bool, value : String?) {
         command.read_info(value.to_s)
         nil
@@ -806,6 +813,9 @@ module OpenRsyncCrystal
     # (the core's `ServerArgs.asks_for_inc_recurse?`), and the peer's command line
     # and the session are both built from that one answer.
     getter? inc_recurse : Bool = false
+
+    # The `--chmod` edits, read in the order they were named, or nil for none.
+    property chmod_spec : Core::ChmodSpec? = nil
 
     # The digest `--checksum-choice`/`--cc` named, if any. `nil` means the two
     # ends trade name lists; a name means both skip them and use it.
@@ -1080,6 +1090,7 @@ module OpenRsyncCrystal
         copy_all_xattrs: @xattrs_count > 1,
         acls: @flags[:acls],
         fake_super: @flags[:fake_super],
+        chmod: @chmod_spec,
       )
 
       # The one combination of the attribute switches that cannot mean
@@ -1616,6 +1627,16 @@ module OpenRsyncCrystal
       raise UsageError.new(
         "--checksum-choice: #{text.inspect} is not a digest this port has " \
         "(#{CHECKSUM_CHOICES.join(", ")})")
+    end
+
+    # One `--chmod=SPEC`, read as the core reads it, and appended to the edits
+    # named before it. A spec stock refuses is refused with its own words, here
+    # as the command line's error.
+    def self.chmod(value : String?, prior : Core::ChmodSpec?) : Core::ChmodSpec
+      spec = Core::ChmodSpec.parse(value.to_s)
+      prior ? prior + spec : spec
+    rescue ex : Core::Error
+      raise UsageError.new(ex.message.to_s)
     end
 
     # `--compress-level=N`. Every 32-bit number is accepted, the way rsync's

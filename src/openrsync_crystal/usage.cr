@@ -23,6 +23,7 @@ module OpenRsyncCrystal
       \t[--backup-dir=dir]
       \t[--block-size=size, -B size]
       \t[--bwlimit=limit]
+      \t[--chmod=spec]
       \t[--checksum, -c] [--checksum-choice=method, --cc method]
       \t[--compress, -z] [--compress-choice=method] [--compress-level=num]
       \t[--skip-compress=list]
