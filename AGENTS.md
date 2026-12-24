@@ -147,6 +147,10 @@ the whole repo plus a warning-free `crystal build --no-codegen` of
 `# ameba:disable`, deprecations included. The hook is bash; Crystal is used for
 everything else.
 
+CI (`.github/workflows/ci.yml`) runs the same format, ameba and warnings checks
+in a `quick` job and the whole suite in one `specs` job. The hook's `ENTRIES`
+and the workflow's warnings list must stay the same.
+
 ## How the suite reaches a remote end
 
 `spec/transfer_spec.cr` runs a stand-in program through `-e`: it takes the host
