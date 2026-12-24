@@ -142,14 +142,57 @@ class SwitchInteropTest < Minitest::Test
   end
 
   # The switches this port refuses by name, and the value the ones it takes
-  # must have.
-  # `--old-args` changes how the far shell reads a path, so it is not a no-op.
+  # must have. `--old-args` changes how the far shell reads a path, so it is not
+  # a no-op, and a `--no-old-args` after it does not change that. `--debug` is
+  # refused when it asks for output.
   def test_refused_and_valued_switches_say_so
-    %w[--trust-sender --insecure-links --confine-root=/x --debug=NONE --stderr=all
+    %w[--trust-sender --insecure-links --confine-root=/x --debug=ALL --stderr=all
       --outbuf=x --compress-threads=x].each do |word|
       assert_raises(UsageError) { Command.parse([word, "src/", "host:dest"]) }
     end
     assert_raises(UsageError) { Command.parse(%w[--old-args src/ host:dest]) }
+    assert_raises(UsageError) { Command.parse(%w[--old-args --no-old-args src/ host:dest]) }
+    assert_raises(UsageError) { Command.parse(%w[--no-old-args --old-args src/ host:dest]) }
+  end
+
+  # `--no-old-args` is the default this port always keeps, so it is taken and
+  # changes nothing: the peer is not told about it (as stock does, measured), and
+  # a push and a pull both complete.
+  def test_no_old_args_is_taken_and_not_sent
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--no-old-args", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        refute_includes File.read(log), "old-args"
+      end
+
+      FileUtils.rm_rf(dest)
+      Dir.mkdir(dest)
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--no-old-args", "-e", program, "host:#{source}/", dest])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        refute_includes File.read(log), "old-args"
+      end
+    end
+  end
+
+  # The `--debug` forms that ask for no output are taken, and the transfer runs
+  # with nothing printed, as stock prints nothing for them (measured).
+  def test_debug_forms_that_ask_for_nothing_print_nothing
+    with_trees do |source, dest, program|
+      status, output, diagnostics = run_cli(
+        ["-a", "--debug=NONE,FLIST0", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_same_tree source, dest
+      assert_equal "", output
+    end
   end
 
   # The switches this port cannot do are refused by name before anything is

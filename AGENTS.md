@@ -363,8 +363,19 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
 - **Refused by name, though stock takes them.** `--trust-sender` (it would skip
   the name checks this port keeps on every list), `--insecure-links` (this port
   keeps its checks), `--old-args` (stock then leaves a remote path unquoted, so
-  `host:a b` is two names to the far shell, measured; this port always quotes), `--confine-root` (it confines a transfer to a
-  path this port does not confine) and `--debug` (this port writes no debug log).
+  `host:a b` is two names to the far shell, measured; this port always quotes),
+  and `--confine-root` (it confines a transfer to a path this port does not
+  confine). Stock accepts `--old-args` with a `--no-old-args` before or after
+  it (measured, exit 0); this port refuses `--old-args` whichever comes first.
+- **`--no-old-args` is taken and changes nothing**, because this port always
+  quotes a remote path. Stock sends nothing to the peer for it (measured).
+- **`--debug` is taken for the forms that ask for no output.** An item that is
+  empty, `NONE` at any level, or a word of rsync's `--debug` list at level 0
+  (case does not matter, `ALL0` works) is accepted, and `ALL0` or `NONE` after
+  a word takes it back out, as stock does. Any item that prints debug output
+  (`ALL`, `FLIST`, `FLIST2`) is refused by name, and so is `HELP`, which prints
+  its own table at any level, and a word stock does not know. This port writes
+  no debug log.
 - **`--munge-links` is the receiving side's, as stock's is.** A pull writes each
   symlink target with `/rsyncd-munged/` in front (measured: `ok -> t` lands as
   `/rsyncd-munged/t`). A push changes nothing, since stock never sends the option

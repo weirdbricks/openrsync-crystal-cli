@@ -24,7 +24,7 @@ module OpenRsyncCrystal
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
       :partial_dir, :checksum_choice, :checksum_seed, :stop_after, :stop_at,
       :outbuf, :compress_threads, :stderr,
-      :modify_window, :info,
+      :modify_window, :info, :debug,
       :usermap, :groupmap, :chown, :chmod, :remote_option,
       :timeout, :write_batch, :only_write_batch, :read_batch,
     }
@@ -84,8 +84,6 @@ module OpenRsyncCrystal
                     "and this port always quotes one",
       "confine-root" => "it confines the transfer to a path this port does not " \
                         "confine, so it is refused rather than ignored",
-      "debug" => "this port writes no debug log, so the switch is refused rather " \
-                 "than answered with an empty one",
       "use-qsort" => "stock rsync 3.5.0 has no such option (measured: it answers " \
                      "\"unknown option\" and exits 1), and this port always sorts a " \
                      "list the way the protocol compares it",
@@ -182,6 +180,7 @@ module OpenRsyncCrystal
       "delete-during"       => {:delete_during, true},
       "delete-excluded"     => {:del_excl, true},
       "devices"             => {:devices, true},
+      "debug"               => {:debug, true},
       "dirs"                => {:dirs, true},
       "dry-run"             => {:dry_run, true},
       "exclude"             => {:exclude, true},
@@ -253,6 +252,7 @@ module OpenRsyncCrystal
       "no-l"                => {:preserve_links, false},
       "no-m"                => {:prune_empty, false},
       "no-msgs2stderr"      => {:absent_off, false},
+      "no-old-args"         => {:absent_off, false},
       "no-numeric-ids"      => {:numeric_ids, false},
       "no-o"                => {:preserve_uids, false},
       "no-one-file-system"  => {:one_file_system, false},
@@ -789,6 +789,10 @@ module OpenRsyncCrystal
         command.read_info(value.to_s)
         nil
       },
+      debug: ->(command : Command, _on : Bool, value : String?) {
+        command.read_debug(value.to_s)
+        nil
+      },
       # Stock reads the two as one value, 1 for `--remove-source-files` and 2 for
       # `--remove-sent-files`, and the word named last wins (measured in both
       # orders). Neither has a `--no-` form, so `on` is always true here.
@@ -1012,6 +1016,11 @@ module OpenRsyncCrystal
     # The first `--info` word this port cannot honour, which is refused unless a
     # later `NONE` silences it (stock reads the words in order).
     @info_refusal : String? = nil
+
+    # The `--debug` words that still ask for output, in the order named. A word
+    # at level 0 takes its own name back out, and `NONE` or `ALL0` takes them all
+    # back, as stock's levels do; see `read_debug`.
+    @debug_on : Array(String) = [] of String
 
     # `--remove-source-files` (1) or `--remove-sent-files` (2), the last one named.
     property removal : Int32 = 0
@@ -1289,6 +1298,7 @@ module OpenRsyncCrystal
           "privileged metadata, the other keeps it in attributes")
       end
       raise UsageError.new(@info_refusal.to_s) unless @info_refusal.nil?
+      raise UsageError.new(debug_refusal) unless @debug_on.empty?
 
       settle_core_refusals
       settle_protocol
@@ -1418,6 +1428,46 @@ module OpenRsyncCrystal
       @stats = false
       @progress = false
       @info_refusal = nil
+    end
+
+    # `--debug`: the words stock reads, NAME with an optional level, comma
+    # separated. An item asks for nothing when it is empty, when it is `NONE`
+    # (at any level, as stock silences everything with it), or when it is a word
+    # at level 0. Any other word prints debug output this port does not write,
+    # so it is refused, once no later item has silenced it. `HELP` prints its
+    # table at any level, so it is refused at once. Stock refuses a word it does
+    # not know with `Unknown --debug item`.
+    DEBUG_WORDS = %w[ACL BACKUP BIND CHDIR CONNECT CMD DEL DELTASUM DUP EXIT
+      FILTER FLIST FUZZY GENR HASH HLINK ICONV IO NSTR OWN PROTO RECV SEND TIME
+      ALL NONE HELP]
+
+    def read_debug(value : String) : Nil
+      value.split(',').each do |word|
+        next if word.empty?
+
+        name = word.match(/\A[A-Za-z]*/).try(&.[0]).to_s.upcase
+        digits = word[name.size..]
+        unless DEBUG_WORDS.includes?(name) && digits.matches?(/\A\d*\z/)
+          raise UsageError.new("Unknown --debug item: #{word.inspect}")
+        end
+        if name == "HELP"
+          raise UsageError.new("--debug=help is not honoured: this port has no debug table to print")
+        end
+
+        level_zero = !digits.empty? && digits.matches?(/\A0*\z/)
+        if name == "NONE" || (name == "ALL" && level_zero)
+          @debug_on.clear
+        elsif level_zero
+          @debug_on.delete(name)
+        else
+          @debug_on << name unless @debug_on.includes?(name)
+        end
+      end
+    end
+
+    private def debug_refusal : String
+      "--debug=#{@debug_on.first.downcase} asks for debug output, which this port " \
+      "does not write: only NONE, or a level of 0, is honoured"
     end
 
     # A `--backup-dir` that names the destination's own directory is rsync's

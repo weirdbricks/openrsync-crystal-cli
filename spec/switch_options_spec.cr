@@ -146,6 +146,34 @@ class SwitchOptionsTest < Minitest::Test
     end
   end
 
+  # `--debug` is taken for the forms that ask for no output: empty, NONE at any
+  # level, and a word at level 0 (case does not matter). A later NONE, or a
+  # level 0 for the same word, silences what came before it. Anything that
+  # prints, HELP and an unknown word are refused.
+  def test_debug_takes_only_the_forms_that_ask_for_no_output
+    [
+      ["--debug=NONE"], ["--debug=none"], ["--debug=NONE,NONE"], ["--debug=FLIST0"],
+      ["--debug="], ["--debug=ALL0"], ["--debug=all00"], ["--debug=NONE1"],
+      ["--debug=FLIST0,,ACL0"], ["--debug=FLIST2", "--debug=FLIST0"],
+      ["--debug=FLIST2", "--debug=NONE"], ["--debug=ALL", "--debug=ALL0"],
+    ].each do |words|
+      Command.parse(words + ["src/", "dest"])
+    end
+
+    [
+      ["--debug=ALL"], ["--debug=FLIST"], ["--debug=FLIST2"],
+      ["--debug=FLIST0", "--debug=FLIST2"], ["--debug=FLIST0,ALL"],
+      ["--debug=ALL", "--debug=FLIST0"], ["--debug=HELP"], ["--debug=HELP0", "--debug=NONE"],
+    ].each do |words|
+      error = assert_raises(UsageError) { Command.parse(words + ["src/", "dest"]) }
+      assert_includes error.message.to_s, "--debug="
+    end
+
+    error = assert_raises(UsageError) { Command.parse(%w[--debug=BOGUS src/ dest]) }
+    assert_includes error.message.to_s, %(Unknown --debug item: "BOGUS")
+    assert_raises(UsageError) { Command.parse(%w[--debug=NAME0 src/ dest]) }
+  end
+
   # The two batch recordings and the replay parse into the record; the pairs
   # that cannot mean anything, and a name the core does not hold, are refused by
   # name before anything is spawned.
