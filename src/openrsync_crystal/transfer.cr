@@ -212,13 +212,13 @@ module OpenRsyncCrystal
       return sources unless @command.options.missing_args_ignored?
       return sources if @command.options.delete_missing_args
 
-      # A name whose parent directory is not there is kept: rsync's sender cannot
-      # `change_dir` into it, which is an error (exit 23), not a missing name, and
+      # A name whose directory is not there (`no/such`, `gone/`) is kept: rsync's
+      # sender cannot `change_dir` into it, which is an error (exit 23), not a missing name, and
       # the core answers for it (measured: `s/f no/such` ends 23 against stock;
       # `s/f gone` ends 0 on both).
       sources.select do |source|
         File.info?(source.path, follow_symlinks: false) ||
-          !File.directory?(File.dirname(source.path))
+          !Core::LocalTree.unenterable_source(source.path).nil?
       end
     end
 
@@ -294,7 +294,8 @@ module OpenRsyncCrystal
         sender = Core::Sender.new(session, options, source_ends.map(&.path),
           @command.rules, names)
         sender.diagnostics = @diagnostics
-        sender.progress = Core::Progress.new(@output) if @command.progress?
+        sender.info_output = @output
+        sender.progress = Core::Progress.new(@output, level: @command.human_level) if @command.progress?
         sender.itemize_io = @output if @command.itemize? || @command.out_format
         sender.listing_io = @output if options.list_only
         @stop = -> { sender.stop }
@@ -326,7 +327,7 @@ module OpenRsyncCrystal
         receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
         receiver.diagnostics = @diagnostics
         receiver.itemize_io = @output if @command.itemize? || @command.out_format
-        receiver.progress = Core::Progress.new(@output) if @command.progress?
+        receiver.progress = Core::Progress.new(@output, level: @command.human_level) if @command.progress?
         receiver.listing_io = @output if options.list_only
         @stop = -> { receiver.stop }
         begin
@@ -505,8 +506,8 @@ module OpenRsyncCrystal
     private def report(started : Time::Instant) : Nil
       return unless @command.stats?
 
-      @stats.report(@output)
-      @stats.summary(@output, Time.instant - started)
+      @stats.report(@output, @command.human_level)
+      @stats.summary(@output, Time.instant - started, @command.human_level)
     end
   end
 end

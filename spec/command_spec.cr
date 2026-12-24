@@ -436,4 +436,13 @@ class CommandTest < Minitest::Test
     refute Command.parse(%w[--human-readable src/ dest]).help?
     refute Command.parse(%w[--no-h src/ dest]).help?
   end
+
+  # Each `-h` is one level up, from commas by default, and `--no-h` starts over
+  # from plain digits (measured).
+  def test_the_human_readable_level_counts
+    {[] of String => "grouped", ["-h"] => "decimal", ["-hh"] => "binary", ["-hhh"] => "binary",
+     ["--no-h"] => "plain", ["-hh", "--no-h", "-h"] => "grouped"}.each do |words, level|
+      assert_equal level, Command.parse(["-a"] + words + ["src/", "dest"]).human_level.to_s.downcase
+    end
+  end
 end

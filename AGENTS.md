@@ -171,10 +171,10 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
 ## Deliberate divergences from the C
 
 - **`-h` is the usage only on its own.** Alone it prints the usage, as
-  openrsync's does; among other words it is rsync's `--human-readable`. The
-  core writes plain comma-grouped counts, so `--stats`, `--progress` and the
-  summary print `1,248 bytes` where rsync prints `1.25K bytes` until the core
-  formats units. The switch changes nothing sent to the peer.
+  openrsync's does; among other words it is rsync's `--human-readable`
+  (`Command#human_level`): each one goes a level up from commas, to units of
+  1000 and then of 1024, and `--no-h` goes to plain digits. The switch changes
+  nothing sent to the peer.
 - **A push's item lines come from the sender.** The receiving peer sends its
   change flags after each request from protocol 29, and the core's sender turns
   them into the line stock's client prints (`<f+++++++++`, `cd+++++++++`,

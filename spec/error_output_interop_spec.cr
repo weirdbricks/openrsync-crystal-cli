@@ -94,4 +94,33 @@ class ErrorOutputInteropTest < Minitest::Test
       end
     end
   end
+
+  # A push names each source it could not find or enter, in stock's words.
+  def test_a_push_names_a_source_that_is_not_there
+    {"gone" => %(link_stat ), "no/such" => %(change_dir ), "gone/" => %(change_dir )}.each do |name, call|
+      with_trees do |source, dest, program|
+        args = call.starts_with?("change") ? ["--ignore-missing-args"] : [] of String
+        status, _, diagnostics = run_cli(
+          args + ["-r", "-e", program, "#{source}/hello.txt", "#{source}/#{name}", "host:#{dest}"])
+
+        assert_equal 23, status, diagnostics
+        assert_equal 1, diagnostics.scan("[sender] #{call}").size, diagnostics
+        assert File.exists?(File.join(dest, "hello.txt"))
+      end
+    end
+  end
+
+  # `--no-dirs` leaves a listed directory out of a push, and says so on stdout.
+  def test_a_push_says_which_listed_directory_it_skips
+    with_trees do |source, dest, program|
+      list = File.join(File.dirname(source), "names")
+      File.write(list, "sub\n")
+      status, output, _ = run_cli(
+        ["--no-dirs", "--files-from=#{list}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status
+      assert_includes output, "skipping directory sub"
+      refute File.exists?(File.join(dest, "sub"))
+    end
+  end
 end

@@ -10,9 +10,8 @@ module OpenRsyncCrystal
   # treats it too.
   #
   # `-h` on its own prints the usage, as openrsync does; among other words it is
-  # rsync's `--human-readable`. The core does not format numbers in units yet, so
-  # the switch is parsed and the transfer runs, but `--stats`, `--progress` and
-  # the summary still print plain counts where stock prints `1.25K`.
+  # rsync's `--human-readable`, which changes how `--stats`, `--progress` and the
+  # summary write a number and nothing the peer is told.
   # `--help` is the usage spelled out.
   class Command
     # The keys that take a value, attached (`-B1024`, `--exclude=*.tmp`) or in
@@ -41,7 +40,7 @@ module OpenRsyncCrystal
       :partial, :backup, :bit8, :from0, :omit_dir_times, :omit_link_times,
       :acls, :fake_super, :dirs, :prune_empty, :list_only,
       :fsync, :preallocate, :open_noatime,
-      :ignore_missing_args, :delete_missing_args, :inplace, :human_readable,
+      :ignore_missing_args, :delete_missing_args, :inplace,
       :executability, :delay_updates, :mkpath, :super_user, :remove_source_files,
     }
 
@@ -378,6 +377,13 @@ module OpenRsyncCrystal
       },
       ipv6: ->(command : Command, on : Bool, _value : String?) {
         command.ipf = on ? 6 : 0
+        nil
+      },
+      # `-h` counts from the default level, commas: one more is units of 1000,
+      # two are units of 1024, and `--no-h` drops the commas (measured).
+      human_readable: ->(command : Command, on : Bool, _value : String?) {
+        level = on ? command.human_level.value + 1 : 0
+        command.human_level = Core::HumanLevel.from_value(Math.min(level, 3))
         nil
       },
       itemize: ->(command : Command, on : Bool, _value : String?) {
@@ -725,6 +731,9 @@ module OpenRsyncCrystal
     property? stats : Bool = false
     property? progress : Bool = false
     property? itemize : Bool = false
+
+    # How `--stats`, `--progress` and the summary write a number.
+    property human_level : Core::HumanLevel = Core::HumanLevel::Grouped
     property? itemize_all : Bool = false
 
     # `-h`/`--help` and `-V`/`--version`, which stop before any transfer.
@@ -1049,6 +1058,7 @@ module OpenRsyncCrystal
         devices: @flags[:devices],
         cvs_exclude: @flags[:cvs_exclude],
         dirs: @flags[:dirs],
+        nodirs: @named.includes?(:dirs) && !@flags[:dirs],
         prune_empty: @flags[:prune_empty],
         # One operand is a listing, as stock rsync reads it, which is the
         # list-only run too.
