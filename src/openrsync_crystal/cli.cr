@@ -31,6 +31,9 @@ module OpenRsyncCrystal
       return version(output) if command.version?
 
       Transfer.new(command, output, diagnostics).run
+    rescue ex : ProtocolRangeError
+      complain(diagnostics, ex.message)
+      EXIT_PROTOCOL
     rescue ex : UsageError
       complain(diagnostics, ex.message)
       EXIT_SYNTAX
@@ -47,8 +50,32 @@ module OpenRsyncCrystal
       diagnostics.puts "#{PROGRAM}: #{ex.message}"
       ex.status
     rescue ex : Core::Error
-      complain(diagnostics, ex.message)
-      EXIT_PROTOCOL
+      # Not a command-line mistake, so no "Try" line: the status is the one
+      # stock gives the class the core raised, and a plain one is a protocol
+      # failure as before.
+      diagnostics.puts "#{PROGRAM}: #{ex.message}"
+      core_status(ex)
+    rescue ex : File::Error
+      # A local file that could not be reached (rsync's RERR_FILEIO).
+      diagnostics.puts "#{PROGRAM}: #{ex.message}"
+      Core::Server::EXIT_FILEIO
+    end
+
+    # The status a core error stands for, by its class: rsync's own code for
+    # each refusal the core keeps apart, and the protocol's for everything else.
+    def core_status(error : Core::Error) : Int32
+      case error
+      when Core::RefusedName, Core::Backup::Refused
+        error.exit_status
+      when Core::Rules::RuleFileError
+        Core::Server::EXIT_FILEIO
+      when Core::FilterError
+        EXIT_SYNTAX
+      when Core::StreamError
+        Core::Server::EXIT_STREAMIO
+      else
+        EXIT_PROTOCOL
+      end
     end
 
     private def help(output : IO) : Int32

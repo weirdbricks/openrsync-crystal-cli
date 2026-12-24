@@ -170,12 +170,14 @@ class TransferTest < Minitest::Test
     end
   end
 
-  def test_a_protocol_outside_the_range_is_a_syntax_error
+  # Stock's answer to a version it cannot speak is a protocol incompatibility
+  # (measured at 19: exit 2), so the refusal exits 2 rather than 1.
+  def test_a_protocol_outside_the_range_is_a_protocol_error
     with_trees do |source, dest, program|
       status, _, diagnostics = run_cli(
         ["-a", "--protocol=99", "-e", program, "#{source}/", "host:#{dest}"])
 
-      assert_equal 1, status
+      assert_equal 2, status
       assert_includes diagnostics, "not one this port speaks"
     end
   end

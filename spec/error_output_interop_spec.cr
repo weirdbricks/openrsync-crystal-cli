@@ -50,6 +50,30 @@ class ErrorOutputInteropTest < Minitest::Test
     end
   end
 
+  # A rule file named on the command line that cannot be read is stock's
+  # RERR_FILEIO, and it is a run's failure rather than a command-line one, so
+  # no "Try" line follows it.
+  def test_an_unreadable_exclude_file_exits_11_without_a_try_line
+    with_trees do |source, dest, program|
+      status, _, diagnostics = run_cli(
+        ["-a", "--exclude-from=#{source}/nope", "-e", program, "host:#{source}/", dest])
+
+      assert_equal 11, status, diagnostics
+      refute_includes diagnostics, "Try "
+    end
+  end
+
+  # A filter rule that does not parse is a syntax error, as stock says (exit 1).
+  def test_a_bad_filter_rule_exits_1
+    with_trees do |source, dest, program|
+      status, _, diagnostics = run_cli(
+        ["-a", "--filter=zz zz", "-e", program, "host:#{source}/", dest])
+
+      assert_equal 1, status, diagnostics
+      assert_includes diagnostics, "no rule command"
+    end
+  end
+
   # An unreadable file on this side is a push's error, printed by the sender
   # itself once and not again through the wire.
   def test_a_push_error_on_this_side_is_printed_once

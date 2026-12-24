@@ -49,6 +49,17 @@ class CLITest < Minitest::Test
     assert_includes diagnostics, "a source and a destination are required"
   end
 
+  # The status follows the class the core raised, never its words: each of
+  # these is the status stock gives the same refusal.
+  def test_a_core_error_takes_the_status_of_its_class
+    assert_equal 4, CLI.core_status(Core::RefusedName.new("name"))
+    assert_equal 11, CLI.core_status(Core::Rules::RuleFileError.new("exclude file"))
+    assert_equal 1, CLI.core_status(Core::FilterError.new("zz zz"))
+    assert_equal 12, CLI.core_status(Core::StreamError.new("stream"))
+    assert_equal 2, CLI.core_status(Core::ProtocolError.new("peer"))
+    assert_equal 2, CLI.core_status(Core::Error.new("plain"))
+  end
+
   def test_two_remote_ends_are_refused
     status, _, diagnostics = run_cli(%w[one.org:/a two.org:/b])
 

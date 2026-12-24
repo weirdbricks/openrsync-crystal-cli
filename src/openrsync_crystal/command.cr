@@ -1225,7 +1225,7 @@ module OpenRsyncCrystal
       end
 
       unless Core::Session::SUPPORTED_MIN <= version <= Core::Session::SUPPORTED_MAX
-        raise UsageError.new(
+        raise ProtocolRangeError.new(
           "--protocol: #{version} is not one this port speaks " \
           "(#{Core::Session::SUPPORTED_MIN}..#{Core::Session::SUPPORTED_MAX})")
       end

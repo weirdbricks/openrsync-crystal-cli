@@ -240,7 +240,8 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   every method but `zstd` and `zlibx` is refused by name.
 - **`--protocol` takes only what the core speaks (27..33).** rsync accepts
   anything down to 20 and leaves older layouts to code this port does not have;
-  a number outside the range is a usage error, refused before ssh is spawned.
+  a number outside the range is refused before ssh is spawned and exits 2, as
+  stock's protocol incompatibility does (measured at 19), not 1.
   The default stays 27, so a newer version is a caller's explicit choice.
 
 [core]: https://github.com/weirdbricks/openrsync-crystal-core
