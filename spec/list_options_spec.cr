@@ -110,10 +110,10 @@ class ListOptionsTest < Minitest::Test
 
   # `--prune-empty-dirs` is only readable from protocol 29, and a stock rsync
   # 3.5.0 receiver refuses the option on its own command line below it. The
-  # version is one number for the whole transfer here, so the switch raises the
-  # default to that floor and a caller that named a lower one is told.
-  def test_prune_empty_dirs_raises_the_default_protocol
-    assert_equal 29, Command.parse(%w[-m src/ dest]).protocol
+  # version is one number for the whole transfer here, so the switch needs that
+  # floor, which the default announcement (32) already meets.
+  def test_prune_empty_dirs_keeps_the_default_protocol
+    assert_equal 32, Command.parse(%w[-m src/ dest]).protocol
     assert_equal 31, Command.parse(%w[-m --protocol=31 src/ dest]).protocol
   end
 

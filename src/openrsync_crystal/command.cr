@@ -404,6 +404,7 @@ module OpenRsyncCrystal
       # handed to the transport so the letter and the session agree.
       inc_recursive: ->(command : Command, on : Bool, _value : String?) {
         command.inc_recurse_requested = on
+        command.inc_recurse_named = true
         nil
       },
       # `--checksum-choice` names one digest for both ends, which is why it
@@ -504,7 +505,6 @@ module OpenRsyncCrystal
       },
       protocol: ->(command : Command, _on : Bool, value : String?) {
         command.protocol = Command.protocol_version(value)
-        command.protocol_given = true
         nil
       },
       compare_dest: ->(command : Command, _on : Bool, value : String?) {
@@ -603,14 +603,17 @@ module OpenRsyncCrystal
     property backup_suffix : String? = nil
     property connect_timeout : Int32? = nil
 
-    # The protocol this side announces, and so the ceiling the handshake
-    # negotiates under. The default is the one this port was written for, as
-    # rsync's is; a newer one is a caller's choice.
-    property protocol : Int32 = Core::Session::DEFAULT_PROTOCOL
+    # The protocol this side announces when no `--protocol` is named: the one
+    # stock rsync 3.5.0 announces, so a default run puts the same command line
+    # and capability string on the wire as stock does. The core's own default
+    # (`Session::DEFAULT_PROTOCOL`) is the core's choice for its callers and is
+    # not this command's.
+    DEFAULT_PROTOCOL = 32
 
-    # Whether `--protocol` was named, which decides whether `-z` may raise the
-    # default to the version compression needs.
-    property? protocol_given : Bool = false
+    # The protocol this side announces, and so the ceiling the handshake
+    # negotiates under. A switch whose floor is above a named lower version is
+    # refused (`settle_floor`); nothing raises the default any more.
+    property protocol : Int32 = DEFAULT_PROTOCOL
 
     # The compression method asked for by name, if any. `nil` means `-z` alone,
     # where the name lists decide.
@@ -631,18 +634,20 @@ module OpenRsyncCrystal
     # it to the transport so the letter and the list cannot come apart.
     property? protect_args : Bool = false
 
-    # Whether the caller *asked* for a chunked file list with `--inc-recursive`.
-    # What the run then really does is `inc_recurse?`, which is the core's own
-    # answer to whether these options can carry one.
-    property? inc_recurse_requested : Bool = false
+    # Whether the run asks for a chunked file list. On by default, as stock
+    # rsync has it; `--no-inc-recursive` clears it and `--inc-recursive` sets it.
+    # A default request is dropped silently when the protocol cannot carry it,
+    # and a named one is refused there (`settle_protocol`).
+    property? inc_recurse_requested : Bool = true
 
-    # What this run really asks for, settled once in `finish` from the core's
-    # `ServerArgs.asks_for_inc_recurse?` (through the ssh shard's
-    # `Command.asks_inc_recurse?`, which is the same predicate plus the
-    # below-protocol-30 refusal). Both halves of the decision -- the letter on
-    # the peer's command line and the session that reads or writes the chunks --
-    # are built from this one answer, so a session can never be built to read
-    # chunks the peer was never asked to write.
+    # Whether `--inc-recursive` or `--no-inc-recursive` was given. Only a named
+    # request is held to a protocol floor; the default one is not.
+    property? inc_recurse_named : Bool = false
+
+    # The request handed to the transport: the caller's, when the protocol can
+    # carry it, settled in `finish`. The transport narrows it with the direction
+    # (the core's `ServerArgs.asks_for_inc_recurse?`), and the peer's command line
+    # and the session are both built from that one answer.
     getter? inc_recurse : Bool = false
 
     # The digest `--checksum-choice`/`--cc` named, if any. `nil` means the two
@@ -829,7 +834,9 @@ module OpenRsyncCrystal
         cvs_exclude: @flags[:cvs_exclude],
         dirs: @flags[:dirs],
         prune_empty: @flags[:prune_empty],
-        list_only: @flags[:list_only],
+        # One operand is a listing, as stock rsync reads it, which is the
+        # list-only run too.
+        list_only: @flags[:list_only] || @operands.size == 1,
         fsync: @flags[:fsync],
         inplace: @flags[:inplace],
         partial_dir: @partial_dir,
@@ -948,9 +955,9 @@ module OpenRsyncCrystal
       !@xattrs_count.zero? || @flags[:acls]
     end
 
-    # The version every switch this run carries has a floor for, settled once:
-    # a caller that named no `--protocol` gets the floor, and one that named a
-    # lower version is told rather than silently overruled.
+    # The version every switch this run carries has a floor for, checked once:
+    # the default is above all of them, so a run that named a lower `--protocol`
+    # is told rather than silently overruled.
     #
     # Compression only exists as the protocol-30 name lists, and an extended
     # attribute or an ACL block only exists in the byte-reduced form 30 added.
@@ -973,12 +980,12 @@ module OpenRsyncCrystal
       end
       # A chunked file list is asked for by the `i` letter of the protocol-30
       # capability string, so there is no version below 30 that could carry the
-      # request or the chunks. Below 30 the floor is raised the same way `-z`'s
-      # is; a caller that named a lower `--protocol` is answered by name here,
-      # before anything is spawned. (Stock rsync 3.5.0 instead drops the letter
-      # silently there — measured — which leaves the caller with a transfer that
-      # is not the one they asked for.)
-      if @inc_recurse_requested
+      # request or the chunks. A named `--inc-recursive` is answered by name here,
+      # before anything is spawned, when a lower `--protocol` was given. (Stock
+      # rsync 3.5.0 instead drops the letter silently there, which leaves the
+      # caller with a transfer that is not the one they asked for.) The default
+      # request has no floor: `settle_inc_recurse` drops it below 30 quietly.
+      if @inc_recurse_named && @inc_recurse_requested
         settle_floor(30, "cannot carry a chunked file list",
           "--inc-recursive needs a peer at protocol 30 or higher")
       end
@@ -988,42 +995,29 @@ module OpenRsyncCrystal
         "an attribute block is written with the byte-reduced form protocol 30 added")
     end
 
-    # One switch's protocol floor: a caller that named no version gets the
-    # floor, and one that named a lower version is told rather than silently
-    # overruled.
+    # One switch's protocol floor. The default is above every floor, so a floor
+    # only ever refuses a version the caller named.
     private def settle_floor(floor : Int32, effect : String, reason : String) : Nil
-      return if @protocol >= floor
-
-      @protocol = floor unless @protocol_given
       return if @protocol >= floor
 
       raise UsageError.new("--protocol=#{@protocol} #{effect}: #{reason}")
     end
 
-    # Whether this run really asks the peer for a chunked file list, which is
-    # the one decision the peer's command line and the session must agree on.
+    # Whether this run asks the peer for a chunked file list at the protocol it
+    # announces. A named request below 30 was refused in `settle_protocol`, so
+    # what arrives here is a request the protocol can carry, or the default one
+    # that a lower protocol simply does not make.
     #
-    # The answer is the core's (`ServerArgs.asks_for_inc_recurse?`, which ports
-    # rsync's `set_allow_inc_recurse()`), asked through the ssh shard's
-    # `Command.asks_inc_recurse?` because that is the same predicate plus the one
-    # refusal the transport makes: a request at a protocol that cannot carry the
-    # `i` letter. Nothing here re-derives it — a CLI opinion of its own would be
-    # a second answer to a question the session and the peer both read.
+    # Only the protocol half is settled here, because the rest of the answer is
+    # the core's (`ServerArgs.asks_for_inc_recurse?`, which ports rsync's
+    # `set_allow_inc_recurse()`) and depends on the direction, which this side
+    # has not classified yet. The transport narrows the request with the mode it
+    # is given (`Command.asks_inc_recurse?`), and what it settles is what the
+    # peer's command line and the session are built from. Nothing here
+    # re-derives that answer.
     private def settle_inc_recurse : Nil
-      return unless @inc_recurse_requested
-
-      # Only the protocol half is settled here, because the rest of the answer
-      # depends on the direction and the direction depends on the two operands,
-      # which this side has not classified yet. The transport narrows the
-      # request with the mode it is given (`Transport.open` ->
-      # `Command.asks_inc_recurse?(rsync, protocol, mode)`), and what it settles
-      # is what the peer's command line and the session are built from.
-      OpenRsyncCrystalSsh::Command.require_inc_recurse_protocol!(@protocol)
-      @inc_recurse = true
-    rescue ex : ArgumentError
-      # The transport's refusal is the caller's command line, so it arrives as
-      # one instead of escaping as an unhandled argument error.
-      raise UsageError.new(ex.message.to_s)
+      @inc_recurse = @inc_recurse_requested &&
+                     @protocol >= OpenRsyncCrystalSsh::Command::INC_RECURSE_PROTOCOL
     end
 
     # The attribute switches this run asks for, as a diagnostic names them.

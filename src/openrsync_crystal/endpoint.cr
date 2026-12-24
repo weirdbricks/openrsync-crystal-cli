@@ -38,6 +38,11 @@ module OpenRsyncCrystal
     # Parses one operand. Daemon forms are refused rather than misread: this
     # CLI drives a remote shell, so `rsync://` and `host::module` would
     # otherwise be taken for a path on a host named `host:`.
+    #
+    # A remote end with no host (`:path`) is an end with an empty host, which
+    # the transfer settles from the other operands (`Transfer`), as stock rsync
+    # does; an empty path (`host:`) is the remote login directory, which is `.`
+    # on the wire, as stock sends it.
     def self.parse(word : String) : Endpoint
       raise UsageError.new("empty operand") if word.empty?
 
@@ -57,10 +62,8 @@ module OpenRsyncCrystal
       if path.starts_with?(':')
         raise UsageError.new("#{word}: rsync daemon mode is not supported")
       end
-      raise UsageError.new("#{word}: empty remote host") if host.empty?
-      raise UsageError.new("#{word}: empty remote path") if path.empty?
 
-      Endpoint.new(host, path)
+      Endpoint.new(host, remote_path(path))
     end
 
     # `[::1]:/a/b`, where the brackets belong to the address and not to the
@@ -70,11 +73,13 @@ module OpenRsyncCrystal
       return Endpoint.new(nil, word) unless word[close + 1]? == ':'
 
       host = word[1...close]
-      path = word[(close + 2)..]
-      raise UsageError.new("#{word}: empty remote host") if host.empty?
-      raise UsageError.new("#{word}: empty remote path") if path.empty?
+      Endpoint.new(host, remote_path(word[(close + 2)..]))
+    end
 
-      Endpoint.new(host, path)
+    # The path a remote word names, with the empty one (`host:`) meaning the
+    # login directory, which rsync sends as `.`.
+    private def self.remote_path(path : String) : String
+      path.empty? ? "." : path
     end
   end
 end

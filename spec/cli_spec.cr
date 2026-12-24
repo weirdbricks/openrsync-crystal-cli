@@ -23,7 +23,7 @@ class CLITest < Minitest::Test
     assert_equal 0, status
     assert_includes output, "openrsync-crystal-cli 0.1.0"
     assert_includes output, "protocol 27..33"
-    assert_includes output, "default 27"
+    assert_includes output, "default 32"
   end
 
   def test_an_unknown_switch_is_a_syntax_error
@@ -42,8 +42,17 @@ class CLITest < Minitest::Test
     assert_includes diagnostics, "both ends are local"
   end
 
-  def test_a_single_operand_is_refused
+  # One remote operand is a listing (`ListInteropTest`); one local operand has no
+  # peer to list it, and no operand at all is a usage error.
+  def test_a_single_local_operand_is_refused
     status, _, diagnostics = run_cli(%w[src/])
+
+    assert_equal 1, status
+    assert_includes diagnostics, "both ends are local"
+  end
+
+  def test_no_operand_is_refused
+    status, _, diagnostics = run_cli([] of String)
 
     assert_equal 1, status
     assert_includes diagnostics, "a source and a destination are required"

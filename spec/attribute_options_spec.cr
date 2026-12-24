@@ -92,11 +92,11 @@ class AttributeOptionsTest < Minitest::Test
   end
 
   # An attribute block is written with the byte-reduced integers protocol 30
-  # added, so a run that asks for one announces 30 when the caller named no
-  # version at all — the rule `-z` already follows.
-  def test_attributes_raise_the_default_protocol_to_30
-    assert_equal 30, Command.parse(%w[-X src/ dest]).protocol
-    assert_equal 30, Command.parse(%w[-A src/ dest]).protocol
+  # added, which the default announcement (32) carries, so a run that asks for
+  # one keeps the default and needs no version of its own.
+  def test_attributes_keep_the_default_protocol
+    assert_equal 32, Command.parse(%w[-X src/ dest]).protocol
+    assert_equal 32, Command.parse(%w[-A src/ dest]).protocol
   end
 
   def test_a_named_protocol_is_not_raised_by_attributes

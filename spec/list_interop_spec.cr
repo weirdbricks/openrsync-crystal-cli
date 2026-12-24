@@ -9,6 +9,13 @@ class ListInteropTest < Minitest::Test
   include TreeAssertions
   include InteropTrees
 
+  # What stock rsync prints for the same words, through the same stand-in.
+  private def stock_listing(words : Array(String)) : String
+    output = IO::Memory.new
+    ::Process.run("rsync", words, output: output, error: ::Process::Redirect::Close)
+    output.to_s
+  end
+
   # `-m` is the receiving side's: the empty directory is dropped from the list
   # rather than created and emptied.
   def test_prune_empty_dirs_leaves_no_empty_directory_behind
@@ -150,6 +157,78 @@ class ListInteropTest < Minitest::Test
       assert_includes output, "hello.txt"
       assert_includes output, "-rw-r--r--"
       assert_empty Dir.children(dest)
+    end
+  end
+
+  # One remote operand is a listing, as stock rsync reads it, and the lines are
+  # the ones stock prints for the same operand: byte for byte, recursive or not.
+  def test_one_remote_operand_lists_what_stock_lists
+    with_trees do |source, _dest, program|
+      [["-r"], [] of String].each do |switches|
+        status, output, diagnostics = run_cli(switches + ["-e", program, "host:#{source}/"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes output, "hello.txt"
+        assert_equal stock_listing(switches + ["-e", program, "host:#{source}/"]), output,
+          switches.join(" ")
+      end
+    end
+  end
+
+  # `host:` alone is the remote login directory, listed and sent as `.`. The
+  # stand-in runs its command in the fixture, so the login directory is that one.
+  def test_a_bare_host_lists_the_login_directory
+    with_trees do |source, _dest, _program|
+      login = File.join(File.dirname(source), "login")
+      Dir.mkdir_p(login)
+      build_fixture(login)
+      program = script(File.dirname(source), "#!/bin/sh\nshift\ncd \"#{login}\" && exec /bin/sh -c \"$*\"\n")
+
+      status, output, diagnostics = run_cli(["-r", "-e", program, "host:"])
+
+      assert_equal 0, status, diagnostics
+      assert_includes output, "sub/nested.txt"
+      assert_equal stock_listing(["-r", "-e", program, "host:"]), output
+    end
+  end
+
+  # A `:path` after a `host:` source takes that host, so both sources come from
+  # the same peer; a leading `:path` has no host to take and is refused.
+  def test_a_colon_path_after_a_host_source_takes_that_host
+    with_trees do |source, dest, program|
+      status, _, diagnostics = run_cli(
+        ["-r", "-e", program, "host:#{source}/hello.txt", ":#{source}/sub", dest])
+
+      assert_equal 0, status, diagnostics
+      assert File.exists?(File.join(dest, "hello.txt"))
+      assert File.exists?(File.join(dest, "sub", "nested.txt"))
+    end
+  end
+
+  def test_a_leading_colon_path_is_refused_before_anything_runs
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, output, diagnostics = run_cli(["-r", "-e", program, ":#{source}/", dest])
+
+        assert_equal 1, status
+        assert_empty output
+        assert_includes diagnostics, "empty remote host"
+        assert_empty File.read(log)
+      end
+    end
+  end
+
+  # A push to `host:` writes into the login directory, which is `.` on the wire.
+  def test_a_push_to_a_bare_host_lands_in_the_login_directory
+    with_trees do |source, _dest, _program|
+      login = File.join(File.dirname(source), "login")
+      Dir.mkdir_p(login)
+      program = script(File.dirname(source), "#!/bin/sh\nshift\ncd \"#{login}\" && exec /bin/sh -c \"$*\"\n")
+
+      status, _, diagnostics = run_cli(["-a", "-e", program, "#{source}/", "host:"])
+
+      assert_equal 0, status, diagnostics
+      assert_same_tree source, login
     end
   end
 
