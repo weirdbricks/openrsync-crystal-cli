@@ -1,5 +1,5 @@
 name: openrsync-crystal-cli
-version: 0.2.0
+version: 0.3.0
 
 description: |
   The rsync-style command for the openrsync Crystal port: parses the command
@@ -22,7 +22,7 @@ targets:
 dependencies:
   openrsync-crystal-core:
     github: weirdbricks/openrsync-crystal-core
-    version: ~> 0.7.2
+    version: ~> 0.7.3
   openrsync-crystal-ssh:
     github: weirdbricks/openrsync-crystal-ssh
     version: ~> 0.1.2

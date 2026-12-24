@@ -290,14 +290,12 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   destination, not a listing. Measured against stock 3.5.0 both ways, with and
   without `-z`, for a push and a pull: a batch from either client replays to the
   source's tree with either client. A missing batch is exit 11 with stock's
-  words. Refused by name: `--only-write-batch` on a push, because the core's
-  sender cannot hold its bytes back from a receiving peer that waits for them
-  (stock does it through the peer's own `--only-write-batch`); and `--read-batch`
-  with a source. Not done, because the core's replay has no output hook: item
+  words. `--only-write-batch` on a push goes to the core, which names the option
+  to the peer and keeps the file data out of its stream. Refused by name:
+  `--read-batch` with a source. Not done, because the core's replay has no output hook: item
   lines or progress from a replay. A signal during a replay exits 20 at once,
   leaving whatever the replay had written.
-- **The replay script `FILE.sh` (`--write-batch`, and `--only-write-batch` on a
-  pull).** `BatchScript` (`batch_script.cr`) writes it from the argument words as
+- **The replay script `FILE.sh` (`--write-batch` and `--only-write-batch`).** `BatchScript` (`batch_script.cr`) writes it from the argument words as
   given, before anything is spawned: the program's own name as the first word
   (`BatchScript.client`, `PROGRAM_NAME` unless a spec sets it), each word
   quoted for `sh`, the batch switch replaced by `--read-batch` in place, the

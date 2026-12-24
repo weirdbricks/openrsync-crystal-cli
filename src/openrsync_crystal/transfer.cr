@@ -72,7 +72,6 @@ module OpenRsyncCrystal
 
       mode, host = mode_and_host(source_ends, sink_end, remote)
       check_name_list(host)
-      check_recording(mode)
       source_ends = without_missing_args(mode, source_ends)
       names = names_for(source_ends.map(&.path), mode == :sender)
       if status = write_batch_script(sink)
@@ -157,19 +156,6 @@ module OpenRsyncCrystal
       @diagnostics.puts "#{CLI::PROGRAM} error: errors selecting input/output files, dirs " \
                         "(code #{CLI::EXIT_SELECT})"
       CLI::EXIT_SELECT
-    end
-
-    # `--only-write-batch` is answered for a pull (this side receives and records
-    # what the peer sends, and writes nothing). A push that records only would
-    # have to hold its bytes back from a receiving peer that is still waiting
-    # for them, which the core does not run (`Sender#run`, `ServerArgs.build`),
-    # so it is refused here, before anything is spawned.
-    private def check_recording(mode : Symbol) : Nil
-      return unless mode == :sender && @command.options.only_write_batch
-
-      raise UsageError.new(
-        "--only-write-batch cannot be used for a push here: the core's sender cannot " \
-        "hold its bytes back for a receiving peer (use --write-batch, or a pull)")
     end
 
     # The last operand is the sink and the rest are sources, as `fargs_parse()`

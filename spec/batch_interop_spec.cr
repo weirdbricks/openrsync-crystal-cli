@@ -81,18 +81,27 @@ class BatchInteropTest < Minitest::Test
     end
   end
 
-  # A push that only records is refused before anything is spawned: the core's
-  # sender cannot hold its bytes back for a receiving peer.
-  def test_only_write_batch_on_a_push_is_refused_before_the_peer_starts
-    with_trees do |source, dest, program|
-      batch = File.join(File.dirname(source), "refused.batch")
-      peer_argv do |log|
+  # `--only-write-batch` records a push and leaves the destination as it was; the
+  # recording replays to the tree with either client.
+  def test_only_write_batch_on_a_push_leaves_the_destination_empty
+    ["", "-z"].each do |compress|
+      with_trees do |source, dest, program|
+        batch = File.join(File.dirname(source), "only-push.batch")
         status, _, diagnostics = run_cli(
-          ["-a", "--only-write-batch=#{batch}", "-e", program, "#{source}/", "host:#{dest}"])
+          ["-a", compress, "--only-write-batch=#{batch}", "-e", program, "#{source}/",
+           "host:#{dest}"].reject(&.empty?))
 
-        assert_equal 1, status, diagnostics
-        assert_includes diagnostics, "--only-write-batch cannot be used for a push"
-        assert_empty File.read(log)
+        assert_equal 0, status, diagnostics
+        assert_empty Dir.children(dest)
+
+        ours = replay_dir(source, "replay-ours")
+        status, _, diagnostics = run_cli(["-a", "--read-batch=#{batch}", ours])
+        assert_equal 0, status, diagnostics
+        assert_same_tree(source, ours)
+
+        stock_dir = replay_dir(source, "replay-stock")
+        assert_equal 0, stock(["-a", "--read-batch=#{batch}", "#{stock_dir}/"])
+        assert_same_tree(source, stock_dir)
       end
     end
   end
