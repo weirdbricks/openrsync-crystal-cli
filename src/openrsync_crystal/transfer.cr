@@ -14,10 +14,31 @@ module OpenRsyncCrystal
     # vanished before they could be transferred.
     VANISHED = 24
 
+    # Status rsync gives a transfer whose only shortfall is deletions that
+    # `--max-delete` held back.
+    DELETE_LIMIT = 25
+
+    # Status rsync gives a run that was stopped by a signal (`RERR_SIGNAL`).
+    EXIT_SIGNAL = Core::Server::EXIT_SIGNAL
+
+    # The signals that stop a run the way stock's do: the run ends, keeps or
+    # removes its partial file as the core does for a closed connection, and
+    # exits EXIT_SIGNAL.
+    STOP_SIGNALS = [Signal::INT, Signal::TERM, Signal::HUP]
+
+    # Stops the role of the transfer in progress, or nil while the connection is
+    # still being set up. Set by the role's block, once it exists.
+    @stop : Proc(Nil)? = nil
+
+    # Whether a stop signal arrived during the transfer.
+    @interrupted : Bool
+
     def initialize(@command : Command, @output : IO = STDOUT, @diagnostics : IO = STDERR)
       @stats = Core::TransferStats.new
       @errors = 0_i64
       @vanished = false
+      @delete_limit = false
+      @interrupted = false
     end
 
     def run : Int32
@@ -43,9 +64,9 @@ module OpenRsyncCrystal
           # (measured), which is the whole point of the option.
           0
         elsif mode == :sender
-          push(host, sink_path, source_ends, names)
+          interruptible { push(host, sink_path, source_ends, names) }
         else
-          pull(host, source_ends.map(&.path), sink_path, names)
+          interruptible { pull(host, source_ends.map(&.path), sink_path, names) }
         end
       report(started)
       status
@@ -190,6 +211,10 @@ module OpenRsyncCrystal
       return if list.remote?
 
       Core::FilesFrom.read_file(list.path, @command.options.from_delimiter, comments: builds)
+    rescue ex : File::Error
+      # Stock's own words and status (1) for a list it cannot open.
+      reason = ex.os_error.try(&.message) || ex.message
+      raise UsageError.new("failed to open files-from file #{list.try(&.path)}: #{reason}")
     end
 
     # A `--files-from=[HOST:]FILE` prefix has to name this transfer's far end and
@@ -220,12 +245,18 @@ module OpenRsyncCrystal
         protect_args: @command.protect_args?) do |session|
         sender = Core::Sender.new(session, options, source_ends.map(&.path),
           @command.rules, names)
+        sender.diagnostics = @diagnostics
         sender.progress = Core::Progress.new(@output) if @command.progress?
         sender.listing_io = @output if options.list_only
-        sender.run
-        @stats = sender.stats
-        @errors = sender.errors
-        @vanished = !sender.vanished.zero?
+        @stop = -> { sender.stop }
+        begin
+          sender.run
+          @stats = sender.stats
+          @errors = sender.errors
+          @vanished = !sender.vanished.zero?
+        ensure
+          show_peer_messages(session.wire)
+        end
       end
 
       finish(outcome)
@@ -240,13 +271,20 @@ module OpenRsyncCrystal
         protocol: @command.protocol, inc_recurse: @command.inc_recurse?,
         protect_args: @command.protect_args?) do |session|
         receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
+        receiver.diagnostics = @diagnostics
         receiver.itemize_io = @output if @command.itemize? || @command.out_format
         receiver.progress = Core::Progress.new(@output) if @command.progress?
         receiver.listing_io = @output if options.list_only
-        receiver.run
-        @stats = receiver.stats
-        @errors = receiver.errors
-        @vanished = receiver.vanished?
+        @stop = -> { receiver.stop }
+        begin
+          receiver.run
+          @stats = receiver.stats
+          @errors = receiver.errors
+          @vanished = receiver.vanished?
+          @delete_limit = receiver.delete_limit_reached?
+        ensure
+          show_peer_messages(session.wire)
+        end
       end
 
       finish(outcome)
@@ -256,11 +294,103 @@ module OpenRsyncCrystal
     # passed through; only the entries this side could not move turn a good
     # run into a partial one.
     private def finish(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
+      status = settle(outcome)
+      report_closing(status) unless @interrupted
+      status
+    end
+
+    # Runs one transfer with the stop signals trapped. The first signal asks the
+    # role to stop, which ends its run through the error path a closed
+    # connection takes, so the partial file is kept or removed as it is then,
+    # and the run exits EXIT_SIGNAL whatever the peer made of it. A signal that
+    # arrives while the connection is still being set up has no role to stop, so
+    # the run is given up there. A second signal does not wait for the peer.
+    private def interruptible(& : -> Int32) : Int32
+      STOP_SIGNALS.each { |signal| signal.trap { interrupt } }
+      begin
+        status = yield
+      rescue error : Exception
+        # Whatever the stop made the connection raise is the stop's, not a
+        # failure of its own.
+        raise error unless @interrupted
+
+        status = EXIT_SIGNAL
+      end
+      return status unless @interrupted
+
+      report_closing(EXIT_SIGNAL)
+      EXIT_SIGNAL
+    ensure
+      STOP_SIGNALS.each(&.reset)
+    end
+
+    private def interrupt : Nil
+      exit EXIT_SIGNAL if @interrupted
+
+      @interrupted = true
+      if stop = @stop
+        stop.call
+      else
+        report_closing(EXIT_SIGNAL)
+        exit EXIT_SIGNAL
+      end
+    end
+
+    # Stock settles 23 over 24 over 25 when more than one applies (measured).
+    private def settle(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
       return outcome.status unless outcome.status.zero?
       return PARTIAL unless @errors.zero?
       return VANISHED if @vanished
+      return DELETE_LIMIT if @delete_limit
 
       0
+    end
+
+    # The line rsync closes an unsuccessful run with, after the errors it
+    # printed. The status is the one the run exits with; a peer's own status
+    # gets the same line, because it is the status this run ends on.
+    private def report_closing(status : Int32) : Nil
+      case status
+      when PARTIAL
+        @diagnostics.puts "#{CLI::PROGRAM} error: some files/attrs were not transferred " \
+                          "(see previous errors) (code #{status})"
+      when DELETE_LIMIT
+        @diagnostics.puts "#{CLI::PROGRAM} error: the --max-delete limit stopped " \
+                          "deletions (code #{status})"
+      when EXIT_SIGNAL
+        @diagnostics.puts "#{CLI::PROGRAM} error: received SIGINT, SIGTERM, or " \
+                          "SIGHUP (code #{status})"
+      end
+    rescue IO::Error
+      # A closed diagnostic stream does not change the status.
+    end
+
+    # The peer's own lines. Stock rsync sends its errors on its stderr from
+    # protocol 29, where the ssh transport already shows them as they arrive,
+    # and below that on the wire, which the core keeps without printing. So a
+    # line found here came by the wire and is printed once here, escaped the
+    # way the core escapes a name it writes: the peer's words are untrusted.
+    #
+    # Its info lines are printed on stdout, as stock's client prints them: the
+    # notice a receiving peer makes when `--max-delete` stops deletions is one
+    # of them below protocol 29 (measured). A `--list-only` run prints its own
+    # listing (`listing_io`), which the peer's lines would repeat, so they are
+    # left out there.
+    private def show_peer_messages(wire : Core::Wire) : Nil
+      wire.peer_messages.each do |frame|
+        if frame.tag.info?
+          next if @command.options.list_only
+
+          @output.puts Core::LogFile.escaped(String.new(frame.payload).rstrip("\n"))
+          next
+        end
+        next unless frame.tag.error_xfer? || frame.tag.error? || frame.tag.warning?
+
+        text = String.new(frame.payload).rstrip("\n")
+        @diagnostics.puts Core::LogFile.escaped(text)
+      end
+    rescue IO::Error
+      # A closed diagnostic stream is not worth failing the run for.
     end
 
     private def report(started : Time::Instant) : Nil

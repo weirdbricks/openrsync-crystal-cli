@@ -5,4 +5,10 @@ module OpenRsyncCrystal
   # a caller can tell a bad command line from a failed transfer.
   class UsageError < Exception
   end
+
+  # A `--protocol` number this port does not speak. It is named like any other
+  # usage error, but it exits 2: stock rsync's answer to a version it cannot
+  # speak is a protocol incompatibility, not a syntax error (measured at 19).
+  class ProtocolRangeError < UsageError
+  end
 end
