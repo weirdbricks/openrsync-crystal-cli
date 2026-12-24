@@ -50,6 +50,7 @@ module OpenRsyncCrystal
       \t[--log-file=file] [--log-file-format=format]
       \t[--out-format=format]
       \t[--max-alloc=size] [--max-delete=count] [--max-size=size] [--min-size=size]
+      \t[--mkpath]
       \t[--no-implied-dirs] [--numeric-ids]
       \t[--one-file-system, -x]
       \t[--omit-dir-times, -O] [--omit-link-times, -J]

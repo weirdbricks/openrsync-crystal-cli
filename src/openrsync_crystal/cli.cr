@@ -22,6 +22,10 @@ module OpenRsyncCrystal
     # `ERR_PARTIAL`: some entries could not be moved.
     EXIT_PARTIAL = Transfer::PARTIAL
 
+    # `ERR_FILEIO`: a local file the transfer needs could not be made or reached,
+    # such as a destination whose parent is not there.
+    EXIT_FILEIO = 11
+
     # ssh exits 255 when it could not establish a session at all.
     EXIT_SSH = 255
 
@@ -46,6 +50,9 @@ module OpenRsyncCrystal
     rescue ex : OpenRsyncCrystalSsh::RemoteFailure
       diagnostics.puts "#{PROGRAM}: #{ex.message}"
       ex.status
+    rescue ex : Core::LocalFileError
+      diagnostics.puts "#{PROGRAM}: #{ex.message}"
+      ex.exit_status
     rescue ex : Core::Error
       complain(diagnostics, ex.message)
       EXIT_PROTOCOL
