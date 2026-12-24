@@ -217,10 +217,7 @@ module OpenRsyncCrystal
           "flags travel from protocol 29")
       end
 
-      options = @command.options
-      if @command.itemize? && @command.out_format.nil?
-        options = options.copy_with(out_format: Core::LogFile::DEFAULT_FORMAT)
-      end
+      options = line_options
       outcome = SshTransport.connect(options, :sender,
         host: host, ssh: @command.ssh, sink: sink,
         verbose: @command.verbose, stderr_sink: @diagnostics,
@@ -230,7 +227,8 @@ module OpenRsyncCrystal
           @command.rules, names)
         sender.diagnostics = @diagnostics
         sender.progress = Core::Progress.new(@output) if @command.progress?
-        sender.itemize_io = @output if item_output?
+        sender.itemize_io = @output if own_lines?
+        sender.info_output = @output unless quiet?
         sender.listing_io = @output if options.list_only
         @stop = -> { sender.stop }
         begin
@@ -248,7 +246,7 @@ module OpenRsyncCrystal
 
     private def pull(host : String, remote_sources : Array(String), sink : String,
                      names : Array(Core::FilesFrom::Name)?) : Int32
-      options = @command.options
+      options = line_options
       outcome = SshTransport.connect(options, :receiver,
         host: host, ssh: @command.ssh, sources: remote_sources,
         verbose: @command.verbose, stderr_sink: @diagnostics,
@@ -256,7 +254,8 @@ module OpenRsyncCrystal
         protect_args: @command.protect_args?) do |session|
         receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
         receiver.diagnostics = @diagnostics
-        receiver.itemize_io = @output if item_output?
+        receiver.itemize_io = @output if own_lines?
+        receiver.info_output = @output unless quiet?
         receiver.progress = Core::Progress.new(@output) if @command.progress?
         receiver.listing_io = @output if options.list_only
         @stop = -> { receiver.stop }
@@ -274,11 +273,36 @@ module OpenRsyncCrystal
       finish(outcome)
     end
 
-    # Whether item lines go to this run's own output: `-i` or `--out-format`
-    # names them. `-q` silences that output, as stock's does, but not the log
-    # file, which takes the lines whatever the verbosity (`Core::LogFile`).
-    private def item_output? : Bool
-      (@command.itemize? || !@command.out_format.nil?) && !@command.verbose.negative?
+    # The format of the lines this run's own output takes: `--out-format` as
+    # named, else `-i`'s default, else `%n%L` when `-v` alone asks for the names
+    # (a name and a link's target, which is what stock's verbose client prints).
+    private def line_options : Core::Options
+      options = @command.options
+      return options if options.out_format
+
+      if @command.itemize?
+        options.copy_with(out_format: Core::LogFile::DEFAULT_FORMAT)
+      elsif names?
+        options.copy_with(out_format: NAMES_FORMAT)
+      else
+        options
+      end
+    end
+
+    # Whether `-v` asks for the names of what moves, and the lines of this run's
+    # own output are written at all: `-i`, `--out-format` or the names. `-q`
+    # silences them, as stock's does, but not the log file, which takes the
+    # lines whatever the verbosity (`Core::LogFile`).
+    private def names? : Bool
+      @command.verbose > 0
+    end
+
+    private def quiet? : Bool
+      @command.verbose.negative?
+    end
+
+    private def own_lines? : Bool
+      !quiet? && (@command.itemize? || !@command.out_format.nil? || names?)
     end
 
     # ssh's status is the peer's own once a session was established, so it is
@@ -327,6 +351,9 @@ module OpenRsyncCrystal
       end
     end
 
+    # The format `-v` alone writes: a name, and a link's ` -> target`.
+    NAMES_FORMAT = "%n%L"
+
     # Stock settles 23 over 24 over 25 when more than one applies (measured).
     private def settle(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
       return outcome.status unless outcome.status.zero?
@@ -356,25 +383,16 @@ module OpenRsyncCrystal
       # A closed diagnostic stream does not change the status.
     end
 
-    # The peer's own lines. Stock rsync sends its errors on its stderr from
+    # The peer's own error lines. Stock rsync sends its errors on its stderr from
     # protocol 29, where the ssh transport already shows them as they arrive,
     # and below that on the wire, which the core keeps without printing. So a
     # line found here came by the wire and is printed once here, escaped the
     # way the core escapes a name it writes: the peer's words are untrusted.
     #
-    # Its info lines are printed on stdout, as stock's client prints them: the
-    # notice a receiving peer makes when `--max-delete` stops deletions is one
-    # of them below protocol 29 (measured). A `--list-only` run prints its own
-    # listing (`listing_io`), which the peer's lines would repeat, so they are
-    # left out there.
+    # Its info lines are not kept for this: the core hands each one to this
+    # side's output as it arrives (`message_sink`), in stream order.
     private def show_peer_messages(wire : Core::Wire) : Nil
       wire.peer_messages.each do |frame|
-        if frame.tag.info?
-          next if @command.options.list_only
-
-          @output.puts Core::LogFile.escaped(String.new(frame.payload).rstrip("\n"))
-          next
-        end
         next unless frame.tag.error_xfer? || frame.tag.error? || frame.tag.warning?
 
         text = String.new(frame.payload).rstrip("\n")
@@ -384,10 +402,14 @@ module OpenRsyncCrystal
       # A closed diagnostic stream is not worth failing the run for.
     end
 
+    # `--stats` prints its block, and the two closing lines of a run that says
+    # what it moved: `-v` asks for those lines as well, and `-q` for neither
+    # (stock's `stats_log()` is verbose output).
     private def report(started : Time::Instant) : Nil
-      return unless @command.stats?
+      @stats.report(@output) if @command.stats?
+      closing = @command.stats? || (names? && !quiet?)
+      return unless closing
 
-      @stats.report(@output)
       @stats.summary(@output, Time.instant - started)
     end
   end
