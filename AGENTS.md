@@ -294,6 +294,9 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   mode. Specs are read as stock reads them, and each `--chmod` option is checked
   on its own and applied in order. One measured quirk is not copied: with `o=ts`
   in one piece stock leaves the sticky bit as it was, and this port sets it.
+- **`-M`/`--remote-option` goes on the peer's command line as given.** Each word
+  is shell-quoted as one word, and nothing in this port reads it, so a word the
+  peer refuses (`--foo`) fails the run as it does under stock.
 - **`-y` needs protocol 29 and `-U` needs 28, refused before a peer is spawned.**
   Stock fails in the handshake (exit 2) or mid-list (exit 22) at a lower named
   protocol; this port answers with exit 1 first, as it does for `-X`.

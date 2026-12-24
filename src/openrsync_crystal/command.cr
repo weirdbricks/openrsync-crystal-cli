@@ -24,7 +24,7 @@ module OpenRsyncCrystal
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
       :partial_dir, :checksum_choice, :checksum_seed, :time_limit, :modify_window, :info,
-      :usermap, :groupmap, :chown, :chmod,
+      :usermap, :groupmap, :chown, :chmod, :remote_option,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -119,6 +119,7 @@ module OpenRsyncCrystal
       'y' => :fuzzy,
       'z' => :compress,
       '@' => :modify_window,
+      'M' => :remote_option,
     }
 
     # The long switches and, for each, the key and whether it turns a flag on
@@ -137,6 +138,7 @@ module OpenRsyncCrystal
       "checksum"            => {:checksum, true},
       "checksum-choice"     => {:checksum_choice, true},
       "checksum-seed"       => {:checksum_seed, true},
+      "remote-option"       => {:remote_option, true},
       "compare-dest"        => {:compare_dest, true},
       "compress"            => {:compress, true},
       "compress-choice"     => {:compress_choice, true},
@@ -509,6 +511,12 @@ module OpenRsyncCrystal
         command.checksum_choice = Command.checksum(value)
         nil
       },
+      # `-M`/`--remote-option=OPT` adds OPT to the command line the peer is
+      # started with, in the order given (`-M` is stock's own spelling).
+      remote_option: ->(command : Command, _on : Bool, value : String?) {
+        command.remote_options << value.to_s
+        nil
+      },
       # `--checksum-seed=N` is the seed both ends mix into their checksums. It
       # travels to the peer's command line, which then sends it back as its own.
       checksum_seed: ->(command : Command, _on : Bool, value : String?) {
@@ -831,6 +839,9 @@ module OpenRsyncCrystal
     # The seed `--checksum-seed` named, or nil for none.
     property checksum_seed : Int32? = nil
 
+    # The words `-M`/`--remote-option` named, in order, for the peer's command line.
+    property remote_options : Array(String) = [] of String
+
     # `--out-format`, the shape of the line a receiving side prints per item,
     # and `--log-file`/`--log-file-format`, the file it writes those lines to
     # instead. Both formats are read at parse time; see `Command.format`.
@@ -1031,6 +1042,7 @@ module OpenRsyncCrystal
         compress_level: @compress_level,
         checksum_choice: @checksum_choice,
         checksum_seed: @checksum_seed,
+        remote_options: @remote_options,
         skip_compress: @skip_compress,
         copy_dirlinks: @flags[:copy_dirlinks],
         copy_links: @flags[:copy_links],

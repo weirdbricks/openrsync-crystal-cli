@@ -49,6 +49,22 @@ class SwitchInteropTest < Minitest::Test
     end
   end
 
+  # `-M` and `--remote-option` add their words to the peer's command line, in
+  # the order given, and the peer still runs the transfer.
+  def test_remote_options_reach_the_peer_in_order
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "-M--debug=NONE", "--remote-option=--info=NONE", "-e", program,
+           "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        assert_match(/ --debug=NONE --info=NONE /, File.read(log))
+      end
+    end
+  end
+
   # `-U` is carried by the file list in both directions, so the peer is told
   # about it whichever way the transfer runs.
   def test_atimes_travel_in_both_directions

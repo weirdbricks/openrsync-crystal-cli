@@ -25,6 +25,7 @@ module OpenRsyncCrystal
       \t[--bwlimit=limit]
       \t[--chmod=spec]
       \t[--checksum, -c] [--checksum-choice=method, --cc method] [--checksum-seed=num]
+      \t[--remote-option=opt, -M opt]
       \t[--compress, -z] [--compress-choice=method] [--compress-level=num]
       \t[--skip-compress=list]
       \t[--compare-dest=dir] [--copy-dest=dir] [--link-dest=dir]
@@ -92,6 +93,9 @@ module OpenRsyncCrystal
       `-X` and `-A` carry extended attributes and access control lists, and a
       doubled `-X` is rsync's copy-all mode. Both need protocol 30 or higher,
       and a named lower `--protocol` is refused.
+
+      `-M`/`--remote-option` adds its word to the peer's command line, in the
+      order given, and each word reaches the peer as one word whatever it holds.
 
       `--checksum-choice` takes one of #{Command::CHECKSUM_CHOICES.join(", ")},
       rsync's own menu, and puts it on the peer's command line: both ends then
