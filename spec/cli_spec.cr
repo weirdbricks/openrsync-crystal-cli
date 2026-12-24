@@ -21,7 +21,7 @@ class CLITest < Minitest::Test
     status, output, _ = run_cli(%w[--version])
 
     assert_equal 0, status
-    assert_includes output, "openrsync-crystal-cli 0.1.0"
+    assert_includes output, "openrsync-crystal-cli 0.2.0"
     assert_includes output, "protocol 27..33"
     assert_includes output, "default 32"
   end
