@@ -82,6 +82,47 @@ class PushItemizeInteropTest < Minitest::Test
     end
   end
 
+  # A link whose time moved is `t` from protocol 30 and `T` at 29, as stock's
+  # client prints it (measured at 29, 30 and 32 with a stock server).
+  def test_a_moved_link_time_is_t_from_30_and_not_set_at_29
+    with_trees do |source, dest, program|
+      first, _, diagnostics = run_cli(["-a", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, first, diagnostics
+      link = File.join(dest, "hello.link")
+
+      Process.run("touch", ["-h", "-d", "2001-01-01", link])
+      status, output, diagnostics = run_cli(
+        ["-ai", "--protocol=30", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, status, diagnostics
+      assert_equal ".L..t...... hello.link -> hello.txt\n", output
+
+      Process.run("touch", ["-h", "-d", "2001-01-01", link])
+      status, output, diagnostics = run_cli(
+        ["-ai", "--protocol=29", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, status, diagnostics
+      assert_equal ".L..T...... hello.link -> hello.txt\n", output
+    end
+  end
+
+  # Without `%i` a file is named only when its data or its link moved, and a
+  # directory whenever one of its attributes did: a file whose mode alone moved
+  # is left out, as stock leaves it (measured).
+  def test_a_format_without_i_names_what_moved_and_a_directory_whose_attributes_did
+    with_trees do |source, dest, program|
+      first, _, diagnostics = run_cli(["-a", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, first, diagnostics
+      File.write(File.join(dest, "hello.txt"), "a longer hello\n")
+      File.chmod(File.join(dest, "sub", "nested.txt"), 0o600)
+      File.chmod(File.join(dest, "sub"), 0o700)
+
+      status, output, diagnostics = run_cli(
+        ["-a", "--out-format=%n", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_equal "hello.txt\nsub/\n", output
+    end
+  end
+
   # A removal is the peer's, and stock names it before the transfer it precedes.
   def test_a_deletion_is_named_before_the_transfer
     with_trees do |source, dest, program|

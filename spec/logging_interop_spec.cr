@@ -22,6 +22,23 @@ class LoggingInteropTest < Minitest::Test
     end
   end
 
+  # A pull's format without `%i` leaves out a file whose mode alone moved, and
+  # names the directory whose mode moved (measured with stock 3.5.0).
+  def test_a_pull_format_without_i_leaves_out_a_file_whose_only_change_is_its_mode
+    with_trees do |source, dest, program|
+      first, _, diagnostics = run_cli(["-a", "-e", program, "host:#{source}/", dest])
+      assert_equal 0, first, diagnostics
+      File.chmod(File.join(dest, "sub", "nested.txt"), 0o600)
+      File.chmod(File.join(dest, "sub"), 0o700)
+
+      status, output, diagnostics = run_cli(
+        ["-a", "--out-format=%n", "-e", program, "host:#{source}/", dest])
+
+      assert_equal 0, status, diagnostics
+      assert_equal "sub/\n", output
+    end
+  end
+
   # `-h` among other words is rsync's human-readable switch, so `-avh` moves
   # the same files as `-av`; the core does not format sizes in units yet, which
   # the summary shows as plain counts.
