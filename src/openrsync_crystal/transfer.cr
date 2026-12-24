@@ -194,12 +194,17 @@ module OpenRsyncCrystal
         protect_args: @command.protect_args?) do |session|
         sender = Core::Sender.new(session, options, source_ends.map(&.path),
           @command.rules, names)
+        sender.diagnostics = @diagnostics
         sender.progress = Core::Progress.new(@output) if @command.progress?
         sender.listing_io = @output if options.list_only
-        sender.run
-        @stats = sender.stats
-        @errors = sender.errors
-        @vanished = !sender.vanished.zero?
+        begin
+          sender.run
+          @stats = sender.stats
+          @errors = sender.errors
+          @vanished = !sender.vanished.zero?
+        ensure
+          show_peer_messages(session.wire)
+        end
       end
 
       finish(outcome)
@@ -214,13 +219,18 @@ module OpenRsyncCrystal
         protocol: @command.protocol, inc_recurse: @command.inc_recurse?,
         protect_args: @command.protect_args?) do |session|
         receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
+        receiver.diagnostics = @diagnostics
         receiver.itemize_io = @output if @command.itemize? || @command.out_format
         receiver.progress = Core::Progress.new(@output) if @command.progress?
         receiver.listing_io = @output if options.list_only
-        receiver.run
-        @stats = receiver.stats
-        @errors = receiver.errors
-        @vanished = receiver.vanished?
+        begin
+          receiver.run
+          @stats = receiver.stats
+          @errors = receiver.errors
+          @vanished = receiver.vanished?
+        ensure
+          show_peer_messages(session.wire)
+        end
       end
 
       finish(outcome)
@@ -230,11 +240,46 @@ module OpenRsyncCrystal
     # passed through; only the entries this side could not move turn a good
     # run into a partial one.
     private def finish(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
+      status = settle(outcome)
+      report_closing(status)
+      status
+    end
+
+    private def settle(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
       return outcome.status unless outcome.status.zero?
       return PARTIAL unless @errors.zero?
       return VANISHED if @vanished
 
       0
+    end
+
+    # The line rsync closes an unsuccessful run with, after the errors it
+    # printed. The status is the one the run exits with; a peer's own status
+    # gets the same line, because it is the status this run ends on.
+    private def report_closing(status : Int32) : Nil
+      case status
+      when PARTIAL
+        @diagnostics.puts "#{CLI::PROGRAM} error: some files/attrs were not transferred " \
+                          "(see previous errors) (code #{status})"
+      end
+    rescue IO::Error
+      # A closed diagnostic stream does not change the status.
+    end
+
+    # The peer's own error lines. Stock rsync sends them on its stderr from
+    # protocol 29, where the ssh transport already shows them as they arrive,
+    # and below that on the wire, which the core keeps without printing. So a
+    # line found here came by the wire and is printed once here, escaped the
+    # way the core escapes a name it writes: the peer's words are untrusted.
+    private def show_peer_messages(wire : Core::Wire) : Nil
+      wire.peer_messages.each do |frame|
+        next unless frame.tag.error_xfer? || frame.tag.error? || frame.tag.warning?
+
+        text = String.new(frame.payload).rstrip("\n")
+        @diagnostics.puts Core::LogFile.escaped(text)
+      end
+    rescue IO::Error
+      # A closed diagnostic stream is not worth failing the run for.
     end
 
     private def report(started : Time::Instant) : Nil
