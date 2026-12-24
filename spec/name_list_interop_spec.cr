@@ -41,6 +41,38 @@ class NameListInteropTest < Minitest::Test
     end
   end
 
+  # A `#` line is a comment in a list this side builds, which is a push, and a
+  # name in a list it forwards, which is a pull: stock does both (measured).
+  def test_a_pull_forwards_a_comment_line_as_a_name
+    with_trees do |source, dest, program|
+      File.write(File.join(source, "# c"), "comment\n")
+      list = File.join(scratch_root, "list.txt")
+      File.write(list, "# c\nhello.txt\n")
+
+      status, _, diagnostics = run_cli(
+        ["-r", "--files-from=#{list}", "-e", program, "host:#{source}/", dest])
+
+      assert_equal 0, status, diagnostics
+      assert File.exists?(File.join(dest, "# c"))
+      assert File.exists?(File.join(dest, "hello.txt"))
+    end
+  end
+
+  def test_a_push_drops_a_comment_line
+    with_trees do |source, dest, program|
+      File.write(File.join(source, "# c"), "comment\n")
+      list = File.join(scratch_root, "list.txt")
+      File.write(list, "# c\nhello.txt\n")
+
+      status, _, diagnostics = run_cli(
+        ["-r", "--files-from=#{list}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      refute File.exists?(File.join(dest, "# c"))
+      assert File.exists?(File.join(dest, "hello.txt"))
+    end
+  end
+
   def test_a_prefix_naming_the_transfer_host_is_accepted
     with_trees do |source, dest, program|
       list = File.join(scratch_root, "list.txt")

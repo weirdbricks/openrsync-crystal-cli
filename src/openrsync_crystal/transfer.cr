@@ -30,7 +30,7 @@ module OpenRsyncCrystal
       check_reports(mode)
       check_name_list(host)
       source_ends = without_missing_args(mode, source_ends)
-      names = names_for(source_ends.map(&.path))
+      names = names_for(source_ends.map(&.path), mode == :sender)
 
       started = Time.instant
       status =
@@ -157,13 +157,18 @@ module OpenRsyncCrystal
     # too: the names are the file's, and the file may be standard input. A list
     # the *far end* opens is never read here at all — the peer reads it, so this
     # side hands over the source and no names (`Options#files_from_source`).
-    private def names_for(sources : Array(String)) : Array(Core::FilesFrom::Name)?
+    #
+    # `builds` says whether this side builds the list (a push) or forwards it to
+    # the peer (a pull). Stock drops `#` and `;` lines from a list it builds and
+    # sends a forwarded list as it is (measured: `# c` is a name on a pull).
+    private def names_for(sources : Array(String),
+                          builds : Bool) : Array(Core::FilesFrom::Name)?
       list = @command.files_from
       return if list.nil?
       raise UsageError.new("--files-from needs exactly one source") if sources.size != 1
       return if list.remote?
 
-      Core::FilesFrom.read_file(list.path, @command.options.from_delimiter)
+      Core::FilesFrom.read_file(list.path, @command.options.from_delimiter, comments: builds)
     end
 
     # A `--files-from=[HOST:]FILE` prefix has to name this transfer's far end and
