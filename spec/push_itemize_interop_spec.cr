@@ -166,6 +166,39 @@ class PushItemizeInteropTest < Minitest::Test
     end
   end
 
+  # `-q` silences the item lines on the caller's output, and the log file still
+  # takes them (stock prints nothing with `-q` and logs the same lines).
+  def test_quiet_silences_the_item_lines_but_not_the_log_file
+    with_trees do |source, dest, program|
+      log = File.join(File.dirname(source), "quiet.log")
+
+      status, output, diagnostics = run_cli(
+        ["-aiq", "--log-file=#{log}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_empty output
+      assert_includes File.read(log), "] <f+++++++++ hello.txt\n"
+    end
+  end
+
+  # A dry run's log holds its opening and closing lines and no item: stock's log
+  # of `-n` has the same two lines around nothing (measured at push and pull).
+  def test_a_dry_run_log_holds_only_its_opening_and_closing_lines
+    with_trees do |source, dest, program|
+      log = File.join(File.dirname(source), "dry.log")
+
+      status, _, diagnostics = run_cli(
+        ["-ai", "-n", "--log-file=#{log}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      texts = File.read(log).lines.map(&.split("] ", 2).last.chomp)
+      assert_equal 2, texts.size, texts.join("\n")
+      assert_equal "building file list", texts.first
+      assert texts.last.starts_with?("sent "), texts.last
+      assert_includes texts.last, "  total size "
+    end
+  end
+
   # A hard-link follower is named by its leader, as `=> NAME` after the line.
   def test_a_hard_link_follower_names_its_leader
     with_trees do |source, dest, program|

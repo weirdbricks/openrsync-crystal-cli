@@ -69,6 +69,24 @@ class LoggingInteropTest < Minitest::Test
     end
   end
 
+  # The log file of a pull opens with the line stock's receiver writes first and
+  # closes with the byte counts line stock writes last, without `-v`.
+  def test_a_pull_log_file_opens_and_closes_as_stock_does
+    with_trees do |source, dest, program|
+      log = File.join(File.dirname(source), "pull.log")
+
+      status, _, diagnostics = run_cli(
+        ["-a", "--log-file=#{log}", "-e", program, "host:#{source}/", dest])
+
+      assert_equal 0, status, diagnostics
+      texts = File.read(log).lines.map(&.split("] ", 2).last.chomp)
+      assert_equal "receiving file list", texts.first
+      assert texts.last.starts_with?("sent "), texts.last
+      assert_includes texts.last, "  total size "
+      refute_includes texts.last, "bytes/sec"
+    end
+  end
+
   # A format this port cannot fill is refused at parse time, so nothing is
   # spawned and the sink stays exactly as it was.
   def test_a_refused_format_never_reaches_a_peer

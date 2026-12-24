@@ -230,7 +230,7 @@ module OpenRsyncCrystal
           @command.rules, names)
         sender.diagnostics = @diagnostics
         sender.progress = Core::Progress.new(@output) if @command.progress?
-        sender.itemize_io = @output if @command.itemize? || @command.out_format
+        sender.itemize_io = @output if item_output?
         sender.listing_io = @output if options.list_only
         @stop = -> { sender.stop }
         begin
@@ -256,7 +256,7 @@ module OpenRsyncCrystal
         protect_args: @command.protect_args?) do |session|
         receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
         receiver.diagnostics = @diagnostics
-        receiver.itemize_io = @output if @command.itemize? || @command.out_format
+        receiver.itemize_io = @output if item_output?
         receiver.progress = Core::Progress.new(@output) if @command.progress?
         receiver.listing_io = @output if options.list_only
         @stop = -> { receiver.stop }
@@ -272,6 +272,13 @@ module OpenRsyncCrystal
       end
 
       finish(outcome)
+    end
+
+    # Whether item lines go to this run's own output: `-i` or `--out-format`
+    # names them. `-q` silences that output, as stock's does, but not the log
+    # file, which takes the lines whatever the verbosity (`Core::LogFile`).
+    private def item_output? : Bool
+      (@command.itemize? || !@command.out_format.nil?) && !@command.verbose.negative?
     end
 
     # ssh's status is the peer's own once a session was established, so it is
