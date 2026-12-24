@@ -9,9 +9,11 @@ module OpenRsyncCrystal
   # `--files-from` list is read late, at transfer time, which is how rsync
   # treats it too.
   #
-  # `-h` prints the usage, as openrsync does. rsync's `-h` means
-  # human-readable, which this command does not implement, so the two cannot
-  # both be honoured; `--help` is the same thing spelled out.
+  # `-h` on its own prints the usage, as openrsync does; among other words it is
+  # rsync's `--human-readable`. The core does not format numbers in units yet, so
+  # the switch is parsed and the transfer runs, but `--stats`, `--progress` and
+  # the summary still print plain counts where stock prints `1.25K`.
+  # `--help` is the usage spelled out.
   class Command
     # The keys that take a value, attached (`-B1024`, `--exclude=*.tmp`) or in
     # the next word (`-B 1024`, `--exclude *.tmp`).
@@ -37,7 +39,7 @@ module OpenRsyncCrystal
       :partial, :backup, :bit8, :from0, :omit_dir_times, :omit_link_times,
       :acls, :fake_super, :dirs, :prune_empty, :list_only,
       :fsync, :preallocate, :open_noatime,
-      :ignore_missing_args, :delete_missing_args, :inplace,
+      :ignore_missing_args, :delete_missing_args, :inplace, :human_readable,
     }
 
     # rsync switches this port declines on purpose, with the reason. Each is a
@@ -73,7 +75,7 @@ module OpenRsyncCrystal
       'e' => :rsh,
       'f' => :filter,
       'g' => :preserve_gids,
-      'h' => :help,
+      'h' => :human_readable,
       'H' => :hard_links,
       'i' => :itemize,
       'I' => :ignore_times,
@@ -150,6 +152,7 @@ module OpenRsyncCrystal
       "fsync"               => {:fsync, true},
       "group"               => {:preserve_gids, true},
       "hard-links"          => {:hard_links, true},
+      "human-readable"      => {:human_readable, true},
       "help"                => {:help, true},
       "delete-missing-args" => {:delete_missing_args, true},
       "ignore-errors"       => {:ignore_errors, true},
@@ -183,6 +186,8 @@ module OpenRsyncCrystal
       "no-dirs"             => {:dirs, false},
       "no-force"            => {:force_delete, false},
       "no-group"            => {:preserve_gids, false},
+      "no-h"                => {:human_readable, false},
+      "no-human-readable"   => {:human_readable, false},
       "no-implied-dirs"     => {:noimpdirs, true},
       "no-links"            => {:preserve_links, false},
       "no-omit-dir-times"   => {:omit_dir_times, false},
@@ -671,6 +676,11 @@ module OpenRsyncCrystal
     # Reads every word. A word after `--`, the bare `-` (standard input) and
     # anything that does not start with a dash are operands.
     def parse(words : Array(String)) : Nil
+      if words == ["-h"]
+        @help = true
+        return finish
+      end
+
       index = 0
       operands_only = false
       while index < words.size

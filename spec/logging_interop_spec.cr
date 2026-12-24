@@ -22,6 +22,19 @@ class LoggingInteropTest < Minitest::Test
     end
   end
 
+  # `-h` among other words is rsync's human-readable switch, so `-avh` moves
+  # the same files as `-av`; the core does not format sizes in units yet, which
+  # the summary shows as plain counts.
+  def test_h_among_other_switches_leaves_the_transfer_running
+    with_trees do |source, dest, program|
+      status, _, diagnostics = run_cli(
+        ["-avh", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_same_tree source, dest
+    end
+  end
+
   # The log file is the receiving side's, and its lines are shaped by
   # `--log-file-format` rather than by `--out-format`: that split is rsync's own.
   def test_a_pull_writes_the_log_file_in_its_own_format

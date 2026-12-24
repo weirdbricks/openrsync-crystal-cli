@@ -421,4 +421,14 @@ class CommandTest < Minitest::Test
     assert Command.parse(%w[--help]).help?
     assert Command.parse(%w[-V]).version?
   end
+
+  # `-h` is the usage only when it is the one word; among others it is rsync's
+  # `--human-readable`, so `-avh` is a transfer and not a usage text.
+  def test_a_lone_h_is_the_usage_and_among_others_it_is_human_readable
+    assert Command.parse(%w[-h]).help?
+    refute Command.parse(%w[-avh src/ dest]).help?
+    refute Command.parse(%w[-h src/ dest]).help?
+    refute Command.parse(%w[--human-readable src/ dest]).help?
+    refute Command.parse(%w[--no-h src/ dest]).help?
+  end
 end

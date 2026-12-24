@@ -66,7 +66,7 @@ module OpenRsyncCrystal
       \t[--stats] [--progress, -P]
       \t[--suffix=suffix] [--temp-dir=dir, -T dir]
       \t[--times, -t] [--update, -u] [--whole-file, -W]
-      \t[--help, -h] [--version, -V]
+      \t[--help] [--human-readable, -h] [--version, -V]
       \t[--no-times] [--no-perms] [--no-links] [--no-group] [--no-owner]
       \t[--no-devices] [--no-specials] [--no-recursive] [--no-relative]
       \t[--no-dirs] [--no-prune-empty-dirs] [--no-force] [--no-open-noatime]
