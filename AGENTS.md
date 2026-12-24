@@ -254,10 +254,12 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   `--protocol` is refused by name before anything is spawned, where rsync fails
   mid-handshake with a protocol error (measured: `rsync -a -X --protocol=27`
   exits 2 after the server started).
-- **`-z` needs protocol 30.** Compression exists only over the protocol-30
-  negotiation or a named method only a protocol-30 rsync knows. A caller that
-  named a lower `--protocol` gets a usage error instead of having its choice
-  overruled, and every method but `zstd` and `zlibx` is refused by name.
+- **`-z` below protocol 30 is the legacy `zlib` stream, not a refusal.** Below
+  30 nothing is negotiated: the method is the command line's (a bare `-z` is
+  `zlib`, `--compress-choice=` names its own), which is what stock does at 27,
+  28 and 29 (measured: `-rz` at 27 is `zlib`, byte-for-byte the same stream as
+  `--compress-choice=zlib` at 30; the named zstd, lz4, zlibx and zlib all run).
+  `--compress-level` and `--skip-compress` pass through as above.
 - **One remote operand lists, and `:path` takes the host beside it.** A single
   operand is listed with `--list-only` set. Stock sends no `--list-only` to the
   peer for a bare operand and this port does; the lines printed are stock's byte

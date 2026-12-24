@@ -78,8 +78,7 @@ module OpenRsyncCrystal
       \t[--no-whole-file] [--no-partial] [--no-inc-recursive] [--no-secluded-args]
 
       Compression is `zstd`, `lz4` (when liblz4 is installed), `zlibx` or the
-      legacy `zlib`, and needs `--protocol` 30 or higher. rsync daemon mode is
-      not implemented.
+      legacy `zlib`. rsync daemon mode is not implemented.
       `--protocol` takes one of #{Core::Session::SUPPORTED_MIN}..#{Core::Session::SUPPORTED_MAX}
       and the two ends settle on the lower of their announcements; without it
       this side announces #{Command::DEFAULT_PROTOCOL}, as stock rsync does.

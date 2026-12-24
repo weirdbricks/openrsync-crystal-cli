@@ -1350,16 +1350,14 @@ module OpenRsyncCrystal
     # the default is above all of them, so a run that named a lower `--protocol`
     # is told rather than silently overruled.
     #
-    # Compression only exists as the protocol-30 name lists, and an extended
-    # attribute or an ACL block only exists in the byte-reduced form 30 added.
+    # An extended attribute or an ACL block only exists in the byte-reduced form
+    # 30 added. Compression has no floor: below 30 the method is the command
+    # line's own (a bare `-z` is the legacy `zlib` stream), as it is for stock.
     # rsync itself discovers the attribute half later, mid-handshake, and fails
     # with a protocol error (measured: `-X --protocol=27` exits 2 after the
     # server started); here the version is known at parse time, so the caller
     # is answered before anything is spawned.
     private def settle_protocol : Nil
-      if compression?
-        settle_floor(30, "cannot compress", "the negotiated method needs 30 or higher")
-      end
       # `--prune-empty-dirs` is only readable from protocol 29, and it is the
       # peer that says so: a stock rsync 3.5.0 receiver answers the option's
       # own command line with "--prune-empty-dirs requires protocol 29 or

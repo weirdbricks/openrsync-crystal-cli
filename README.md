@@ -189,9 +189,10 @@ peer is never told about a report this side could not have shown.
 - **Local to local** has no peer: the core is a client, so both ends local is
   refused rather than emulated.
 - **Compression** is `zstd`, `lz4` (when liblz4 is installed), `zlibx` or the
-  legacy `zlib`: `-z` asks the peer to compress and lets the protocol-30 name
-  lists pick the method (zstd preferred), and `--compress-choice` accepts any
-  of those or `none`. `--compress-level` and `--skip-compress` are passed
+  legacy `zlib`: from protocol 30 `-z` asks the peer to compress and lets the
+  name lists pick the method (zstd preferred); below 30 `-z` is the legacy
+  `zlib` stream, as stock rsync sends it. `--compress-choice` accepts any of
+  those or `none`. `--compress-level` and `--skip-compress` are passed
   through the way rsync passes them; a level with no `-z` turns compression on
   by itself, as rsync's does.
 - **`-i` on a push** is refused: itemizing is the receiving side's report, and
