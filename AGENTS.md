@@ -261,6 +261,14 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   local operand is refused by name, where stock would list it locally. A trailing
   `:path` after a `host:` source is refused as both ends remote, where stock reads
   it as one more source (measured).
+- **Negations are accepted for switches this port lacks, as "off".** The
+  `--no-` forms stock accepts for a switch this port does not have
+  (`--no-timeout`, `--no-write-devices`, `--no-msgs2stderr`, `--no-N`, and
+  `--no-iconv` although the switch is declined) change nothing, because off is
+  what this port does already. Stock sends `--no-msgs2stderr` to its peer; this
+  port does not, which the peer does not act on by default. `--time-limit` is a
+  transfer deadline this port cannot keep, so only `--time-limit=0` (no limit)
+  is accepted and any other value is refused by name.
 - **`--protocol` takes only what the core speaks (27..33).** rsync accepts
   anything down to 20 and leaves older layouts to code this port does not have;
   a number outside the range is a usage error, refused before ssh is spawned.

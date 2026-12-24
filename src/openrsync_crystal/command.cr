@@ -23,7 +23,7 @@ module OpenRsyncCrystal
       :bwlimit, :rsync_path, :backup_dir, :suffix, :contimeout, :compare_dest,
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
-      :partial_dir, :checksum_choice,
+      :partial_dir, :checksum_choice, :time_limit,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -126,6 +126,8 @@ module OpenRsyncCrystal
       "compress-choice"     => {:compress_choice, true},
       "compress-level"      => {:compress_level, true},
       "contimeout"          => {:contimeout, true},
+      "i-d"                 => {:noimpdirs, false},
+      "i-r"                 => {:inc_recursive, true},
       "copy-dest"           => {:copy_dest, true},
       "copy-dirlinks"       => {:copy_dirlinks, true},
       "copy-links"          => {:copy_links, true},
@@ -154,6 +156,7 @@ module OpenRsyncCrystal
       "hard-links"          => {:hard_links, true},
       "human-readable"      => {:human_readable, true},
       "help"                => {:help, true},
+      "implied-dirs"        => {:noimpdirs, false},
       "delete-missing-args" => {:delete_missing_args, true},
       "ignore-errors"       => {:ignore_errors, true},
       "ignore-existing"     => {:ignore_existing, true},
@@ -172,11 +175,57 @@ module OpenRsyncCrystal
       "links"               => {:preserve_links, true},
       "log-file"            => {:log_file, true},
       "log-file-format"     => {:log_file_format, true},
+      "log-format"          => {:out_format, true},
       "list-only"           => {:list_only, true},
       "max-alloc"           => {:max_alloc, true},
       "max-delete"          => {:max_delete, true},
       "max-size"            => {:max_size, true},
       "min-size"            => {:min_size, true},
+      "old-d"               => {:dirs, true},
+      "old-dirs"            => {:dirs, true},
+      "omit-dir-times"      => {:omit_dir_times, true},
+      "omit-link-times"     => {:omit_link_times, true},
+      "no-A"                => {:acls, false},
+      "no-D"                => {:devices_specials, false},
+      "no-H"                => {:hard_links, false},
+      "no-N"                => {:absent_off, false},
+      "no-S"                => {:sparse, false},
+      "no-U"                => {:absent_off, false},
+      "no-X"                => {:xattrs, false},
+      "no-backup"           => {:backup, false},
+      "no-bwlimit"          => {:bwlimit, false},
+      "no-c"                => {:checksum, false},
+      "no-checksum"         => {:checksum, false},
+      "no-compress"         => {:compress, false},
+      "no-contimeout"       => {:contimeout, false},
+      "no-d"                => {:dirs, false},
+      "no-from0"            => {:from0, false},
+      "no-g"                => {:preserve_gids, false},
+      "no-hard-links"       => {:hard_links, false},
+      "no-i"                => {:itemize, false},
+      "no-i-d"              => {:noimpdirs, true},
+      "no-i-r"              => {:inc_recursive, false},
+      "no-iconv"            => {:absent_off, false},
+      "no-inplace"          => {:inplace, false},
+      "no-itemize-changes"  => {:itemize, false},
+      "no-l"                => {:preserve_links, false},
+      "no-m"                => {:prune_empty, false},
+      "no-msgs2stderr"      => {:absent_off, false},
+      "no-numeric-ids"      => {:numeric_ids, false},
+      "no-o"                => {:preserve_uids, false},
+      "no-one-file-system"  => {:one_file_system, false},
+      "no-p"                => {:preserve_perms, false},
+      "no-progress"         => {:progress, false},
+      "no-s"                => {:secluded_args, false},
+      "no-sparse"           => {:sparse, false},
+      "no-super"            => {:absent_off, false},
+      "no-t"                => {:preserve_times, false},
+      "no-timeout"          => {:absent_off, false},
+      "no-v"                => {:verbose, false},
+      "no-verbose"          => {:verbose, false},
+      "no-write-devices"    => {:absent_off, false},
+      "no-x"                => {:one_file_system, false},
+      "no-z"                => {:compress, false},
       "no-J"                => {:omit_link_times, false},
       "no-O"                => {:omit_dir_times, false},
       "no-acls"             => {:acls, false},
@@ -233,12 +282,15 @@ module OpenRsyncCrystal
       "stats"               => {:stats, true},
       "suffix"              => {:suffix, true},
       "temp-dir"            => {:temp_dir, true},
+      "time-limit"          => {:time_limit, true},
       "times"               => {:preserve_times, true},
       "update"              => {:update, true},
       "verbose"             => {:verbose, true},
       "version"             => {:version, true},
       "whole-file"          => {:whole_file, true},
       "xattrs"              => {:xattrs, true},
+      "zc"                  => {:compress_choice, true},
+      "zl"                  => {:compress_level, true},
     }
 
     # The switches that are more than one flag: `-a` and `-D` each set several,
@@ -255,8 +307,10 @@ module OpenRsyncCrystal
         command.flags[:specials] = on
         nil
       },
+      # `--no-x` takes the count back to zero, as stock does (`-xx --no-x` carries
+      # no `x`), rather than taking one level off.
       one_file_system: ->(command : Command, on : Bool, _value : String?) {
-        command.filesystem_count += on ? 1 : -1
+        command.filesystem_count = on ? command.filesystem_count + 1 : 0
         nil
       },
       delete_unspecified: ->(command : Command, _on : Bool, _value : String?) {
@@ -327,8 +381,10 @@ module OpenRsyncCrystal
         command.verbose = -1
         nil
       },
+      # `--no-verbose` takes the count back to zero (`-vvv --no-v` sends no `-v`),
+      # and a quiet run stays quiet.
       verbose: ->(command : Command, on : Bool, _value : String?) {
-        command.verbose += on ? 1 : -1 unless command.verbose.negative?
+        command.verbose = on ? command.verbose + 1 : 0 unless command.verbose.negative?
         nil
       },
       help: ->(command : Command, _on : Bool, _value : String?) {
@@ -351,8 +407,11 @@ module OpenRsyncCrystal
         command.xattrs_count = on ? command.xattrs_count + 1 : 0
         nil
       },
+      # `--no-z` also drops a method named before it, as stock does (measured:
+      # `--compress-choice=zlib --no-z` sends no compression at all).
       compress: ->(command : Command, on : Bool, _value : String?) {
         command.flags[:compress] = on
+        command.compress_choice = nil unless on
         nil
       },
       compress_choice: ->(command : Command, _on : Bool, value : String?) {
@@ -450,8 +509,9 @@ module OpenRsyncCrystal
       },
       # `--bwlimit` is KiB per second unless a suffix says otherwise, and rsync
       # refuses a rate under 512 bytes a second (`0` is no limit).
-      bwlimit: ->(command : Command, _on : Bool, value : String?) {
-        command.bwlimit = Command.size("bwlimit", value, 'K', BWLIMIT_MIN)
+      # `--no-bwlimit` is the unset state, which is no limit.
+      bwlimit: ->(command : Command, on : Bool, value : String?) {
+        command.bwlimit = on ? Command.size("bwlimit", value, 'K', BWLIMIT_MIN) : 0_i64
         nil
       },
       max_size: ->(command : Command, _on : Bool, value : String?) {
@@ -499,11 +559,24 @@ module OpenRsyncCrystal
         command.backup_suffix = value
         nil
       },
-      contimeout: ->(command : Command, _on : Bool, value : String?) {
-        command.connect_timeout = Command.count("--contimeout", value).to_i32
+      contimeout: ->(command : Command, on : Bool, value : String?) {
+        command.connect_timeout = on ? Command.count("--contimeout", value).to_i32 : nil
         nil
       },
-      protocol: ->(command : Command, _on : Bool, value : String?) {
+      # `--time-limit` is a deadline on the whole run, which this port has no way
+      # to keep; only `0`, which stock reads as no limit, is accepted.
+      time_limit: ->(_command : Command, _on : Bool, value : String?) {
+        seconds = Command.count("--time-limit", value)
+        unless seconds.zero?
+          raise UsageError.new("--time-limit=#{value} is not honoured: this port " \
+                               "has no transfer deadline (only 0, no limit, is accepted)")
+        end
+        nil
+      },
+      # Negations of switches this port does not have (or declines), which stock
+      # accepts. Off is what this port does already, so there is nothing to set.
+      absent_off: ->(_command : Command, _on : Bool, _value : String?) { nil },
+      protocol:   ->(command : Command, _on : Bool, value : String?) {
         command.protocol = Command.protocol_version(value)
         nil
       },
@@ -731,8 +804,9 @@ module OpenRsyncCrystal
       raise UsageError.new("unknown option --#{name}") if spec.nil?
 
       key, on = spec
+      # A negated value option (`--no-bwlimit`) takes no value: it is the unset state.
       value =
-        if VALUE_KEYS.includes?(key)
+        if VALUE_KEYS.includes?(key) && on
           if inline
             inline
           else
