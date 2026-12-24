@@ -80,4 +80,36 @@ class SignalInteropTest < Minitest::Test
       refute File.exists?(File.join(dest, "big"))
     end
   end
+
+  # The stand-in sleeps where the peer's version should come, and writes its
+  # own pid where the spec can read it back.
+  SLEEPING_STAND_IN = "#!/bin/sh\nshift\necho $$ > \"$OPENRSYNC_CLI_PIDFILE\"\n" \
+                      "exec sleep 30\n"
+
+  # A stop that comes before the handshake ends takes ssh with it: the run exits
+  # 20 and the child is gone, where it used to be left to end by itself.
+  def test_a_terminated_connect_leaves_no_ssh_child
+    pid_file = File.join(Dir.tempdir, "openrsync-cli-pid-#{Random::Secure.hex(4)}")
+    ENV["OPENRSYNC_CLI_PIDFILE"] = pid_file
+    begin
+      with_trees(SLEEPING_STAND_IN) do |source, dest, program|
+        spawn do
+          deadline = Time.instant + 20.seconds
+          until (File.exists?(pid_file) && !File.read(pid_file).strip.empty?) ||
+                Time.instant > deadline
+            sleep 20.milliseconds
+          end
+          Process.signal(Signal::TERM, Process.pid)
+        end
+        status, _, diagnostics = run_cli(["-a", "-e", program, "host:#{source}/", dest])
+
+        assert_equal 20, status, diagnostics
+        pid = File.read(pid_file).strip.to_i64
+        refute Process.exists?(pid)
+      end
+    ensure
+      ENV.delete("OPENRSYNC_CLI_PIDFILE")
+      File.delete(pid_file) if File.exists?(pid_file)
+    end
+  end
 end

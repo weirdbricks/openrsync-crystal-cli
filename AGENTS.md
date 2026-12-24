@@ -243,8 +243,9 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
 - **A signal during connection setup exits at once.** INT, TERM and HUP stop a
   transfer that has a role to stop (`Sender#stop`, `Receiver#stop`) and exit
   20 as stock does, with the partial file kept or removed as the core does. A
-  signal before the role exists exits 20 without waiting, and the ssh child is
-  left to its own end: the ssh shard has no way to stop a connect in progress.
+  signal before the role exists terminates ssh through the transport the ssh
+  shard hands out before the handshake (`on_transport:`), so the handshake
+  ends and the ssh child is reaped; the run still exits 20.
 - **`-e` is one word here too.** The shell has to quote it, exactly as
   openrsync expects, because the core splits it the same way.
 - **`-X` and `-A` need protocol 30**, and `-z` does too, for the reasons above

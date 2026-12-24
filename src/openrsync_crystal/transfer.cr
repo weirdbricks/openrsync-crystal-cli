@@ -225,7 +225,10 @@ module OpenRsyncCrystal
         host: host, ssh: @command.ssh, sink: sink,
         verbose: @command.verbose, stderr_sink: @diagnostics,
         protocol: @command.protocol, inc_recurse: @command.inc_recurse?,
-        protect_args: @command.protect_args?) do |session|
+        protect_args: @command.protect_args?,
+        on_transport: ->(transport : OpenRsyncCrystalSsh::Transport) {
+          stop_connect(transport)
+        }) do |session|
         sender = Core::Sender.new(session, options, source_ends.map(&.path),
           @command.rules, names)
         sender.diagnostics = @diagnostics
@@ -253,7 +256,10 @@ module OpenRsyncCrystal
         host: host, ssh: @command.ssh, sources: remote_sources,
         verbose: @command.verbose, stderr_sink: @diagnostics,
         protocol: @command.protocol, inc_recurse: @command.inc_recurse?,
-        protect_args: @command.protect_args?) do |session|
+        protect_args: @command.protect_args?,
+        on_transport: ->(transport : OpenRsyncCrystalSsh::Transport) {
+          stop_connect(transport)
+        }) do |session|
         receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
         receiver.diagnostics = @diagnostics
         receiver.itemize_io = @output if @command.itemize? || @command.out_format
@@ -306,6 +312,15 @@ module OpenRsyncCrystal
       EXIT_SIGNAL
     ensure
       STOP_SIGNALS.each(&.reset)
+    end
+
+    # A stop that arrives while ssh is still being started or handshaking has no
+    # role to stop yet, so it stops the connection: ssh is terminated, the
+    # handshake's read ends and `interruptible` reports the run as interrupted,
+    # with ssh reaped on the way out. The block that builds the role replaces
+    # this stop with the role's own.
+    private def stop_connect(transport : OpenRsyncCrystalSsh::Transport) : Nil
+      @stop = -> { transport.terminate }
     end
 
     private def interrupt : Nil
