@@ -27,6 +27,7 @@ class BatchInteropTest < Minitest::Test
   def test_a_push_batch_from_this_port_replays_in_both
     ["", "-z"].each do |compress|
       with_trees do |source, dest, program|
+        File.write(File.join(source, "large.txt"), "0123456789abcdef" * 2_500)
         batch = File.join(File.dirname(source), "ours.batch")
         status, _, diagnostics = run_cli(
           ["-a", compress, "--write-batch=#{batch}", "-e", program, "#{source}/",
@@ -86,6 +87,7 @@ class BatchInteropTest < Minitest::Test
   def test_only_write_batch_on_a_push_leaves_the_destination_empty
     ["", "-z"].each do |compress|
       with_trees do |source, dest, program|
+        File.write(File.join(source, "large.txt"), "0123456789abcdef" * 2_500)
         batch = File.join(File.dirname(source), "only-push.batch")
         status, _, diagnostics = run_cli(
           ["-a", compress, "--only-write-batch=#{batch}", "-e", program, "#{source}/",
