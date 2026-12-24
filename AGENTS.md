@@ -269,6 +269,20 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   port does not, which the peer does not act on by default. `--time-limit` is a
   transfer deadline this port cannot keep, so only `--time-limit=0` (no limit)
   is accepted and any other value is refused by name.
+- **Switches this port refuses by name, though stock takes them.**
+  `--remove-source-files` needs the session's `generator_messages`, and the
+  ssh transport does not pass it; `--write-batch`, `--only-write-batch` and
+  `--read-batch` need the transport to pass `batch:`/`recording:` and a local
+  replay path with no peer. Each is refused with its reason until that exists.
+  A doubled `-U` (`-UU`, whose other half is `--open-noatime`) is refused.
+- **`--info` honours only what it can print.** STATS, PROGRESS1 and NONE are
+  honoured; a level of 0 is accepted; every other word that would print a line
+  this port does not print (NAME, DEL, ALL, PROGRESS2, HELP, ...) is refused by
+  name, and an unknown word is refused as stock refuses it. The levels are not
+  sent to the peer, which stock does for some of them.
+- **`-y` needs protocol 29 and `-U` needs 28, refused before a peer is spawned.**
+  Stock fails in the handshake (exit 2) or mid-list (exit 22) at a lower named
+  protocol; this port answers with exit 1 first, as it does for `-X`.
 - **`--protocol` takes only what the core speaks (27..33).** rsync accepts
   anything down to 20 and leaves older layouts to code this port does not have;
   a number outside the range is a usage error, refused before ssh is spawned.

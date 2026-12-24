@@ -163,4 +163,49 @@ class SwitchInteropTest < Minitest::Test
       end
     end
   end
+
+  # `-F` is a filter on this side, so it changes what is sent: the `.rsync-filter`
+  # file's rules apply, and a second `-F` keeps that file out too.
+  def test_filter_merge_applies_the_rsync_filter_files
+    with_trees do |source, dest, program|
+      File.write(File.join(source, "sub", ".rsync-filter"), "- nested.txt\n")
+
+      status, _, diagnostics = run_cli(
+        ["-a", "-F", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, status, diagnostics
+      refute File.file?(File.join(dest, "sub", "nested.txt"))
+      assert File.file?(File.join(dest, "sub", ".rsync-filter"))
+
+      FileUtils.rm_rf(dest)
+      Dir.mkdir(dest)
+      status, _, diagnostics = run_cli(
+        ["-a", "-FF", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, status, diagnostics
+      refute File.file?(File.join(dest, "sub", ".rsync-filter"))
+    end
+  end
+
+  # `-y` is a basis search the peer makes, so the peer is told the letter.
+  def test_fuzzy_reaches_the_peer
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "-y", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_match(/ -[A-Za-z]*y/, File.read(log))
+      end
+    end
+  end
+
+  # `--info=stats` prints the same report `--stats` does, on this side.
+  def test_info_stats_prints_the_stats_report
+    with_trees do |source, dest, program|
+      status, output, diagnostics = run_cli(
+        ["-a", "--info=stats", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_includes output, "Number of files:"
+    end
+  end
 end

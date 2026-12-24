@@ -45,6 +45,16 @@ class SwitchOptionsTest < Minitest::Test
     assert_includes error.message.to_s, "-UU is refused"
   end
 
+  # `-y` is a basis search the peer must be able to name, from protocol 29.
+  def test_fuzzy_needs_protocol_29
+    assert_equal 1, Command.parse(%w[-y src/ dest]).options.fuzzy
+    assert_equal 2, Command.parse(%w[-yy src/ dest]).options.fuzzy
+    assert_equal 0, Command.parse(%w[-y --no-y src/ dest]).options.fuzzy
+
+    error = assert_raises(UsageError) { Command.parse(%w[-y --protocol=28 src/ dest]) }
+    assert_includes error.message.to_s, "--fuzzy needs a peer at protocol 29"
+  end
+
   # `-E` and `--executability` set the flag the options record reads.
   def test_executability_is_a_flag
     assert Command.parse(%w[-E src/ dest]).options.executability
@@ -91,5 +101,35 @@ class SwitchOptionsTest < Minitest::Test
 
     error = assert_raises(UsageError) { Command.parse(%w[--chown=0:0 --chown=1:1 src/ dest]) }
     assert_includes error.message.to_s, "user-affecting --chown once"
+  end
+
+  # `--info` reads the words stock reads. Its unknown words are refused as stock
+  # refuses them, and the levels this port cannot print are refused by name, but
+  # a later NONE silences a refusal before it.
+  def test_info_accepts_what_it_honours_and_refuses_the_rest
+    error = assert_raises(UsageError) { Command.parse(%w[--info=bogus src/ dest]) }
+    assert_includes error.message.to_s, %(Unknown --info item: "bogus")
+
+    %w[--info=progress2 --info=name --info=all --info=help].each do |word|
+      error = assert_raises(UsageError) { Command.parse([word, "src/", "dest"]) }
+      assert_includes error.message.to_s, "is not honoured"
+    end
+
+    assert Command.parse(%w[--info=stats src/ dest]).stats?
+    refute Command.parse(%w[--info=stats0 src/ dest]).stats?
+    assert Command.parse(%w[--info=progress src/ dest]).progress?
+    refute Command.parse(["--info=name,none", "src/", "dest"]).stats?
+    refute Command.parse(%w[--info=all0 src/ dest]).progress?
+    Command.parse(["--info=flist0,copy0", "src/", "dest"])
+  end
+
+  # `--remove-source-files` and the batch switches are refused by name, with the
+  # reason that is still true: their sessions need what the transport does not
+  # pass yet.
+  def test_remove_source_files_and_batches_are_refused
+    %w[--remove-source-files --write-batch=b --only-write-batch=b --read-batch=b].each do |word|
+      error = assert_raises(UsageError) { Command.parse([word, "src/", "dest"]) }
+      assert_includes error.message.to_s, "#{word.split("=").first} is refused"
+    end
   end
 end

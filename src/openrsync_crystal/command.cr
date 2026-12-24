@@ -23,7 +23,7 @@ module OpenRsyncCrystal
       :bwlimit, :rsync_path, :backup_dir, :suffix, :contimeout, :compare_dest,
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
-      :partial_dir, :checksum_choice, :time_limit, :modify_window,
+      :partial_dir, :checksum_choice, :time_limit, :modify_window, :info,
       :usermap, :groupmap, :chown,
     }
 
@@ -55,6 +55,14 @@ module OpenRsyncCrystal
       # "unknown option" and exits 1 — and the list's order is the protocol's
       # rather than the sort implementation's in any case, so there is nothing
       # to ask for.
+      "remove-source-files" => "its session needs generator_messages, which the " \
+                               "ssh transport does not pass to the session yet",
+      "write-batch" => "a batch file is recorded by the session, which the ssh " \
+                       "transport does not yet let this side ask for",
+      "only-write-batch" => "a batch file is recorded by the session, which the ssh " \
+                            "transport does not yet let this side ask for",
+      "read-batch" => "replaying a batch needs a local destination with no peer, " \
+                      "which this command does not have yet",
       "use-qsort" => "stock rsync 3.5.0 has no such option (measured: it answers " \
                      "\"unknown option\" and exits 1), and this port always sorts a " \
                      "list the way the protocol compares it",
@@ -77,6 +85,7 @@ module OpenRsyncCrystal
       'e' => :rsh,
       'E' => :executability,
       'f' => :filter,
+      'F' => :filter_merge,
       'g' => :preserve_gids,
       'h' => :human_readable,
       'H' => :hard_links,
@@ -107,6 +116,7 @@ module OpenRsyncCrystal
       'W' => :whole_file,
       'x' => :one_file_system,
       'X' => :xattrs,
+      'y' => :fuzzy,
       'z' => :compress,
       '@' => :modify_window,
     }
@@ -237,12 +247,16 @@ module OpenRsyncCrystal
       "chown"               => {:chown, true},
       "delay-updates"       => {:delay_updates, true},
       "executability"       => {:executability, true},
+      "fuzzy"               => {:fuzzy, true},
       "groupmap"            => {:groupmap, true},
+      "info"                => {:info, true},
       "mkpath"              => {:mkpath, true},
       "modify-window"       => {:modify_window, true},
       "no-append"           => {:append, false},
       "no-delay-updates"    => {:delay_updates, false},
+      "no-fuzzy"            => {:fuzzy, false},
       "no-mkpath"           => {:mkpath, false},
+      "no-y"                => {:fuzzy, false},
       "super"               => {:super_user, true},
       "usermap"             => {:usermap, true},
       "no-J"                => {:omit_link_times, false},
@@ -616,6 +630,18 @@ module OpenRsyncCrystal
         command.atimes_count = on ? command.atimes_count + 1 : 0
         nil
       },
+      # `-y` counts as well: the second one adds the alternate basis directories,
+      # and `--no-y` takes the count back to nothing.
+      fuzzy: ->(command : Command, on : Bool, _value : String?) {
+        command.fuzzy_count = on ? command.fuzzy_count + 1 : 0
+        nil
+      },
+      # `-F` is `--filter='dir-merge /.rsync-filter'`, and the second `-F` adds
+      # the exclude of that file's name after it (`add_filter_merge`).
+      filter_merge: ->(command : Command, _on : Bool, _value : String?) {
+        command.add_filter_merge
+        nil
+      },
       # `--append` and `--append-verify` are one mode with two strengths, and the
       # last word wins, as stock reads them (measured: `--append-verify --append`
       # sends one `--append`).
@@ -641,6 +667,10 @@ module OpenRsyncCrystal
       },
       chown: ->(command : Command, _on : Bool, value : String?) {
         command.chown(value)
+        nil
+      },
+      info: ->(command : Command, _on : Bool, value : String?) {
+        command.read_info(value.to_s)
         nil
       },
     }
@@ -1073,6 +1103,7 @@ module OpenRsyncCrystal
           "--super and --fake-super describe opposite receiving sides: one applies " \
           "privileged metadata, the other keeps it in attributes")
       end
+      raise UsageError.new(@info_refusal.to_s) unless @info_refusal.nil?
 
       settle_core_refusals
       settle_protocol
@@ -1091,6 +1122,19 @@ module OpenRsyncCrystal
       @options.validate_id_maps!
     rescue ex : Core::Error
       raise UsageError.new(ex.message.to_s)
+    end
+
+    # `-F`: `dir-merge /.rsync-filter`, and the second one adds the exclude of
+    # that file's name after it, as stock reads it. Named here, in order, so the
+    # rules keep the order they were given in.
+    def add_filter_merge : Nil
+      @filter_merges += 1
+      rules.add("dir-merge /.rsync-filter", Core::RuleType::None,
+        delimiter: rule_delimiter)
+      return unless @filter_merges == 2
+
+      rules.add("exclude .rsync-filter", Core::RuleType::None,
+        delimiter: rule_delimiter)
     end
 
     # `--usermap` and `--groupmap` take one spec each, and a `--chown` beside the
@@ -1128,6 +1172,66 @@ module OpenRsyncCrystal
 
       @chown_group = true
       @groupmap = "*:#{group}"
+    end
+
+    # `--info`: the words stock reads, NAME with an optional level. A word this
+    # port can print is honoured: STATS, PROGRESS1 (per-file progress, which is
+    # what `--progress` prints), and NONE, which silences both and any refusal
+    # before it. A word at level 0 asks for nothing and is accepted. Any other
+    # word that would print a line this port does not print is refused by name,
+    # where stock prints it; an unknown word is refused as stock refuses it.
+    INFO_NAMES = %w[ALL BACKUP COPY DEL FLIST HELP MISC MOUNT NAME NONE NONREG
+      PROGRESS REMOVE SKIP STATS SYMSAFE]
+
+    def read_info(value : String) : Nil
+      value.split(',').each do |word|
+        next if word.empty?
+
+        name = word.match(/\A[A-Za-z]*/).try(&.[0]).to_s
+        digits = word[name.size..]
+        unless INFO_NAMES.includes?(name.upcase) && digits.matches?(/\A\d*\z/)
+          raise UsageError.new("Unknown --info item: #{name.inspect}")
+        end
+
+        level = digits.empty? ? 1 : digits.to_i
+        apply_info(name.upcase, level, word)
+      end
+    end
+
+    private def apply_info(name : String, level : Int32, word : String) : Nil
+      case name
+      when "STATS"
+        @stats = level > 0
+      when "PROGRESS"
+        if level > 1
+          @info_refusal ||= "--info=#{word}: this port shows per-file progress " \
+                            "only, so PROGRESS2 (total progress) is not honoured"
+        else
+          @progress = level > 0
+        end
+      when "NONE"
+        silence_info
+      when "ALL"
+        if level.zero?
+          silence_info
+        else
+          @info_refusal ||= "--info=#{word}: this port does not print every report " \
+                            "stock prints, so ALL is not honoured"
+        end
+      when "HELP"
+        @info_refusal ||= "--info=help is not honoured: this port has no information table to print"
+      else
+        return if level.zero?
+
+        @info_refusal ||= "--info=#{word}: this port does not print that report " \
+                          "yet, so the level is not honoured"
+      end
+    end
+
+    private def silence_info : Nil
+      @stats = false
+      @progress = false
+      @info_refusal = nil
     end
 
     # A `--backup-dir` that names the destination's own directory is rsync's
@@ -1213,6 +1317,12 @@ module OpenRsyncCrystal
       if @inc_recurse_named && @inc_recurse_requested
         settle_floor(30, "cannot carry a chunked file list",
           "--inc-recursive needs a peer at protocol 30 or higher")
+      end
+      # A fuzzy basis is looked for among the peer's own names, which only a
+      # protocol-29 list carries (measured: stock refuses `-y` at 27 and 28).
+      if @fuzzy_count.positive?
+        settle_floor(29, "cannot look for a fuzzy basis",
+          "--fuzzy needs a peer at protocol 29 or higher")
       end
       # An access time is a field of every entry, and below 28 the flag word that
       # carries it is one byte with no bit for a repeated time (measured: stock
