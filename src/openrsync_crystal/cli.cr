@@ -22,6 +22,10 @@ module OpenRsyncCrystal
     # `ERR_PARTIAL`: some entries could not be moved.
     EXIT_PARTIAL = Transfer::PARTIAL
 
+    # `RERR_SELECT`: a file the run has to open before it can start (here, the
+    # replay script beside a batch file) could not be opened.
+    EXIT_SELECT = 3
+
     # ssh exits 255 when it could not establish a session at all.
     EXIT_SSH = 255
 
@@ -30,7 +34,7 @@ module OpenRsyncCrystal
       return help(output) if command.help?
       return version(output) if command.version?
 
-      Transfer.new(command, output, diagnostics).run
+      Transfer.new(command, output, diagnostics, words).run
     rescue ex : ProtocolRangeError
       complain(diagnostics, ex.message)
       EXIT_PROTOCOL

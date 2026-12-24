@@ -50,7 +50,10 @@ module OpenRsyncCrystal
     @deadline_hit = false
     @finished = false
 
-    def initialize(@command : Command, @output : IO = STDOUT, @diagnostics : IO = STDERR)
+    # *words* are the argument words as the user gave them, which the replay
+    # script for a recording is written from (`BatchScript`).
+    def initialize(@command : Command, @output : IO = STDOUT, @diagnostics : IO = STDERR,
+                   @words : Array(String) = [] of String)
       @stats = Core::TransferStats.new
       @errors = 0_i64
       @vanished = false
@@ -72,6 +75,9 @@ module OpenRsyncCrystal
       check_recording(mode)
       source_ends = without_missing_args(mode, source_ends)
       names = names_for(source_ends.map(&.path), mode == :sender)
+      if status = write_batch_script(sink)
+        return status
+      end
       # A listing has no sink, and what it would write there is never written:
       # the list-only option is set (`Command`), so the local side only prints.
       sink_path = sink_end.try(&.path) || "."
@@ -128,6 +134,29 @@ module OpenRsyncCrystal
       @vanished = receiver.vanished?
       @delete_limit = receiver.delete_limit_reached?
       finish_status(0)
+    end
+
+    # `--write-batch` and `--only-write-batch` leave the replay script beside the
+    # batch file, `FILE.sh`, as stock does. It is written before anything is
+    # spawned, so a script that cannot be opened stops the run with stock's
+    # status (3) and nothing else is written. A dry run has no batch name at
+    # all (`Command#finish`), so it writes no script either.
+    private def write_batch_script(sink : String?) : Int32?
+      options = @command.options
+      batch = options.write_batch || options.only_write_batch
+      return unless batch
+
+      path = "#{batch}.sh"
+      lines = BatchScript.lines(@command.rules.rules)
+      destination = sink ? BatchScript.destination(sink) : "."
+      BatchScript.write(path, BatchScript.text(@words, destination, lines))
+      nil
+    rescue ex : File::Error
+      reason = ex.os_error.try { |errno| "#{errno.message} (#{errno.value})" } || ex.message
+      @diagnostics.puts "#{CLI::PROGRAM}: [Receiver] Batch file #{path.inspect} open error: #{reason}"
+      @diagnostics.puts "#{CLI::PROGRAM} error: errors selecting input/output files, dirs " \
+                        "(code #{CLI::EXIT_SELECT})"
+      CLI::EXIT_SELECT
     end
 
     # `--only-write-batch` is answered for a pull (this side receives and records

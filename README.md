@@ -248,6 +248,7 @@ own rule: a file system's own attribute is not `-X`'s to take away.
 | 0 | everything asked for moved |
 | 1 | the command line does not parse (or `-z`, daemon forms, local-to-local) |
 | 2 | the protocol failed (core `Error`) |
+| 3 | a replay script beside a batch file (`FILE.sh`) could not be opened |
 | 23 | the receiving side could not move everything |
 | 255 | ssh itself failed; ssh's reason is in the message |
 | other | the peer's own exit status, passed through unchanged |

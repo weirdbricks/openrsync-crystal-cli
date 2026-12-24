@@ -293,10 +293,35 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   words. Refused by name: `--only-write-batch` on a push, because the core's
   sender cannot hold its bytes back from a receiving peer that waits for them
   (stock does it through the peer's own `--only-write-batch`); and `--read-batch`
-  with a source. Not done, because the core has no such part: the `FILE.sh`
-  script stock writes beside a batch, and item lines or progress from a replay
-  (the core's replay has no output hook). A signal during a replay exits 20 at
-  once, leaving whatever the replay had written.
+  with a source. Not done, because the core's replay has no output hook: item
+  lines or progress from a replay. A signal during a replay exits 20 at once,
+  leaving whatever the replay had written.
+- **The replay script `FILE.sh` (`--write-batch`, and `--only-write-batch` on a
+  pull).** `BatchScript` (`batch_script.cr`) writes it from the argument words as
+  given, before anything is spawned: the program's own name as the first word
+  (`BatchScript.client`, `PROGRAM_NAME` unless a spec sets it), each word
+  quoted for `sh`, the batch switch replaced by `--read-batch` in place, the
+  source operands dropped, and the destination with its host taken off. The
+  filter switches (`--filter`, `-f`, `--exclude`, `--include`, `--exclude-from`,
+  `--include-from`) are dropped with their values, and their rules, as the rule
+  list holds them after clears and merges, go in a here-document read by
+  `--filter='._-'`. `-F`, `-C` and a cluster such as `-avf` stay as they are, as
+  stock keeps them. A new script is 0700 and an existing one keeps its mode. It
+  is written before the transfer, so one that cannot be opened is exit 3 with
+  stock's words and nothing else is written; a failed transfer leaves it behind,
+  as stock does. A dry run writes no batch and no script. Measured against
+  stock 3.5.0 with the same command lines (the spec compares the text, apart from
+  the first word), and replayed by this port: the script runs the port's own
+  binary, and it replays the tree.
+  Differences from stock: a `--filter=-C` or `:C` rule is written as the CVS
+  names it expands to, where stock writes `-C `; a rule that names only the
+  sender or the receiver (`-s`, `-r`) is written in the core's spelling (`Px` for
+  `-xr`), because the core keeps no record of those letters; a rule with a
+  newline in it is refused before anything is written, where stock
+  writes a truncated script first; and a batch name with a control byte is
+  refused by the core's name check before the script is considered. The
+  script's `${1:-…}` is unquoted, as stock writes it, so a directory given as
+  `$1` with a blank or a glob character is split by `sh`.
 - **`--stop-after`, `--time-limit` and `--stop-at` are kept.** The first two are
   the same deadline in whole minutes, read as stock reads them (the integer
   part, so `1.5` is one minute, and a value under one minute is refused, `0`

@@ -1240,8 +1240,8 @@ module OpenRsyncCrystal
         fake_super: @flags[:fake_super],
         remove_source_files: @flags[:remove_source_files] ? 1 : 0,
         timeout: @timeout,
-        write_batch: @write_batch,
-        only_write_batch: @only_write_batch,
+        write_batch: recorded(@write_batch),
+        only_write_batch: recorded(@only_write_batch),
         read_batch: @read_batch,
         munge_links: @flags[:munge_links],
         chmod: @chmod_spec,
@@ -1283,6 +1283,12 @@ module OpenRsyncCrystal
         connect_timeout: @connect_timeout)
     end
 
+    # A batch name the run records to. A dry run records nothing, as stock's
+    # does: no batch file and no replay script.
+    private def recorded(name : String?) : String?
+      @dry_run.disabled? ? name : nil
+    end
+
     # The combinations the core refuses for an option set (`--append` beside
     # `--whole-file`, `--partial-dir` or `--delay-updates`, and a map spec that
     # does not parse), answered here before a peer is spawned. The core's own
@@ -1296,16 +1302,18 @@ module OpenRsyncCrystal
     end
 
     # `-F`: `dir-merge /.rsync-filter`, and the second one adds the exclude of
-    # that file's name after it, as stock reads it. Named here, in order, so the
-    # rules keep the order they were given in.
+    # that file's name after it, as stock reads it. The merge is added once: a
+    # second `-F` adds only the exclude, as stock's rule list has it. Named here,
+    # in order, so the rules keep the order they were given in.
     def add_filter_merge : Nil
       @filter_merges += 1
-      rules.add("dir-merge /.rsync-filter", Core::RuleType::None,
-        delimiter: rule_delimiter)
-      return unless @filter_merges == 2
-
-      rules.add("exclude .rsync-filter", Core::RuleType::None,
-        delimiter: rule_delimiter)
+      if @filter_merges == 1
+        rules.add("dir-merge /.rsync-filter", Core::RuleType::None,
+          delimiter: rule_delimiter)
+      elsif @filter_merges == 2
+        rules.add("exclude .rsync-filter", Core::RuleType::None,
+          delimiter: rule_delimiter)
+      end
     end
 
     # `--usermap` and `--groupmap` take one spec each, and a `--chown` beside the
