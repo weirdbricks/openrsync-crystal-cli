@@ -147,7 +147,14 @@ module OpenRsyncCrystal
       return sources unless @command.options.missing_args_ignored?
       return sources if @command.options.delete_missing_args
 
-      sources.select { |source| File.info?(source.path, follow_symlinks: false) }
+      # A name whose parent directory is not there is kept: rsync's sender cannot
+      # `change_dir` into it, which is an error (exit 23), not a missing name, and
+      # the core answers for it (measured: `s/f no/such` ends 23 against stock;
+      # `s/f gone` ends 0 on both).
+      sources.select do |source|
+        File.info?(source.path, follow_symlinks: false) ||
+          !File.directory?(File.dirname(source.path))
+      end
     end
 
     # `--files-from` names are relative to one source directory, so the option

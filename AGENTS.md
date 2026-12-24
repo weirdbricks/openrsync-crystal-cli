@@ -217,7 +217,9 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   So the name is dropped from the operand list before the list is built (with
   the core's own rule: `lstat`, so a dangling link stays), and a command line
   whose every source is missing spawns nothing and exits 0, as rsync does. A
-  pull's sources are the peer's and are left to it.
+  name whose parent directory is missing is kept: rsync cannot enter that
+  directory, which is exit 23 even with the switch (measured). A pull's sources
+  are the peer's and are left to it.
 - **A `--files-from` list this side opens is read by the CLI.** The core takes
   the parsed names; which file they came from is argv's business. A list on the
   *far end* (`:FILE`, `HOST:FILE`) is the opposite: the peer opens it, so the

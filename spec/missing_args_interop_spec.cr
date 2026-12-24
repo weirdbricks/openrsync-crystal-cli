@@ -24,6 +24,20 @@ class MissingArgsInteropTest < Minitest::Test
     end
   end
 
+  # A source whose parent directory is missing is not a missing name: rsync
+  # cannot enter that directory, so the switch does not make it silent, and the
+  # transfer is still a partial one (exit 23, measured).
+  def test_ignore_missing_args_does_not_hide_a_missing_parent_directory
+    with_trees do |source, dest, program|
+      status, _, diagnostics = run_cli(
+        ["-a", "--ignore-missing-args", "-e", program,
+         "#{source}/hello.txt", "#{source}/no/such", "host:#{dest}"])
+
+      assert_equal 23, status, diagnostics
+      assert File.exists?(File.join(dest, "hello.txt"))
+    end
+  end
+
   # `--ignore-missing-args` makes the same command line a success: the name is
   # dropped and everything else moves.
   def test_ignore_missing_args_drops_the_name_and_succeeds
