@@ -796,6 +796,7 @@ module OpenRsyncCrystal
     # rule.
     private def finish : Nil
       settle_backup_dir
+      settle_backup_suffix
       settle_inplace
       settle_list_switches
 
@@ -922,6 +923,15 @@ module OpenRsyncCrystal
 
       @backup_dir = nil
       @flags[:backup] = true
+    end
+
+    # A backup beside the file it replaces needs a suffix, or the copy would
+    # land on the name itself. Stock refuses it by name and exits 1, with or
+    # without `--backup` (measured); the core refuses it only later.
+    private def settle_backup_suffix : Nil
+      return unless @backup_dir.nil? && @backup_suffix.try(&.empty?)
+
+      raise UsageError.new("--suffix cannot be empty without a --backup-dir")
     end
 
     # `--files-from` makes the list the thing that is walked: names are taken

@@ -79,6 +79,18 @@ class PathOptionsTest < Minitest::Test
     assert_equal ".bak", options.backup_suffix
   end
 
+  # Stock refuses an empty suffix without a directory whether or not `-b` is
+  # there, and accepts it with one (measured).
+  def test_an_empty_suffix_needs_a_backup_dir
+    [["-b", "--suffix="], ["--suffix="]].each do |words|
+      error = assert_raises(UsageError) { Command.parse(words + ["src/", "dest"]) }
+      assert_includes error.message.to_s, "--suffix cannot be empty without a --backup-dir"
+    end
+
+    options = Command.parse(%w[-b --suffix= --backup-dir=old src/ dest]).options
+    assert_equal "old", options.backup_dir
+  end
+
   def test_a_backup_dir_of_the_destination_needs_a_suffix
     [%w[--backup-dir=. src/ dest], ["--backup-dir=", "src/", "dest"],
      ["--backup-dir=.", "--suffix=", "src/", "dest"]].each do |words|
