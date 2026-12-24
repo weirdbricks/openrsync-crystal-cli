@@ -15,6 +15,10 @@ module OpenRsyncCrystal
 
       \t[--archive, -a]                  same as -rlptgoD
       \t[--acls, -A] [--xattrs, -X] [--fake-super]
+      \t[--append] [--append-verify] [--atimes, -U] [--delay-updates]
+      \t[--executability, -E] [--fuzzy, -y] [--mkpath] [--modify-window=num, -@ num]
+      \t[--usermap=old:new] [--groupmap=old:new] [--chown=user:group] [--super]
+      \t[--info=flags] [-F] [-FF]
       \t[--backup, -b]
       \t[--backup-dir=dir]
       \t[--block-size=size, -B size]
@@ -51,7 +55,6 @@ module OpenRsyncCrystal
       \t[--log-file=file] [--log-file-format=format]
       \t[--out-format=format]
       \t[--max-alloc=size] [--max-delete=count] [--max-size=size] [--min-size=size]
-      \t[--mkpath]
       \t[--no-implied-dirs] [--numeric-ids]
       \t[--one-file-system, -x]
       \t[--omit-dir-times, -O] [--omit-link-times, -J]

@@ -1,0 +1,211 @@
+require "./spec_helper"
+
+# The switches this port takes from stock rsync's command line, checked against
+# a real stock `rsync --server` through the stand-in. Each one is asserted on
+# what it does: the words the peer was handed (the switch reached the core and
+# the core wrote it), or the tree and the output this side produces (the switch
+# changed what happened here).
+class SwitchInteropTest < Minitest::Test
+  include CLIHelpers
+  include TreeAssertions
+  include InteropTrees
+
+  # `-E` is the receiving side's when `-p` is off: a push's peer is told to
+  # keep the execute bits of a file it creates, and a pull's peer sends them.
+  def test_executability_reaches_a_receiving_peer
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--no-p", "-E", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_match(/ -[A-Za-z]*E/, File.read(log))
+      end
+    end
+  end
+
+  # `-U` is carried by the file list in both directions, so the peer is told
+  # about it whichever way the transfer runs.
+  def test_atimes_travel_in_both_directions
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "-U", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        assert_match(/ -[A-Za-z]*U/, File.read(log))
+      end
+
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "-U", "-e", program, "host:#{source}/", dest])
+
+        assert_equal 0, status, diagnostics
+        assert_match(/ -[A-Za-z]*U/, File.read(log))
+      end
+    end
+  end
+
+  # `--append` is the receiving side's. A destination that already holds the
+  # start of a file keeps it and the rest arrives, and the peer is told.
+  def test_append_reaches_a_push_and_completes_a_partial_file
+    with_trees do |source, dest, program|
+      partial = File.join(dest, "sub", "nested.txt")
+      Dir.mkdir_p(File.dirname(partial))
+      File.write(partial, File.read(File.join(source, "sub", "nested.txt"))[0, 200])
+
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--append", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        assert_includes File.read(log), "--append"
+      end
+    end
+  end
+
+  # `--append-verify` is the stronger spelling of the same mode, which stock
+  # writes as a repeated `--append` on the peer's command line.
+  def test_append_verify_is_written_twice
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--append-verify", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes File.read(log), "--append --append"
+      end
+    end
+  end
+
+  # `--delay-updates` is the receiving side's: it is told on a push and a pull
+  # sends nothing about it.
+  def test_delay_updates_reaches_a_receiving_peer
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--delay-updates", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        assert_includes File.read(log), "--delay-updates"
+      end
+    end
+  end
+
+  # `--mkpath` makes the destination's missing directories, and the peer is
+  # told when it receives.
+  def test_mkpath_creates_the_destination_path
+    with_trees do |source, dest, program|
+      target = File.join(dest, "made", "here")
+
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--mkpath", "-e", program, "#{source}/", "host:#{target}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, target
+        assert_includes File.read(log), "--mkpath"
+      end
+    end
+  end
+
+  # `--super` is written for a receiving peer, which then attempts the super-user
+  # work it would otherwise skip.
+  def test_super_reaches_a_receiving_peer
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--super", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes File.read(log), "--super"
+      end
+    end
+  end
+
+  # `--modify-window` is one number both ends read, so the peer is told it.
+  def test_modify_window_reaches_the_peer
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--modify-window=2", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes File.read(log), "--modify-window=2"
+      end
+    end
+  end
+
+  # `--usermap`, `--groupmap` and `--chown` are written for the receiving peer,
+  # and `--chown=U:G` is the two maps with `*` as the name.
+  def test_id_maps_reach_a_receiving_peer
+    uid = LibC.geteuid.to_s
+    gid = LibC.getegid.to_s
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--chown=#{uid}:#{gid}", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes File.read(log), "*:#{uid}"
+        assert_includes File.read(log), "*:#{gid}"
+      end
+
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--usermap=#{uid}:#{uid}", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes File.read(log), "--usermap=#{uid}:#{uid}"
+      end
+    end
+  end
+
+  # `-F` is a filter on this side, so it changes what is sent: the `.rsync-filter`
+  # file's rules apply, and a second `-F` keeps that file out too.
+  def test_filter_merge_applies_the_rsync_filter_files
+    with_trees do |source, dest, program|
+      File.write(File.join(source, "sub", ".rsync-filter"), "- nested.txt\n")
+
+      status, _, diagnostics = run_cli(
+        ["-a", "-F", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, status, diagnostics
+      refute File.file?(File.join(dest, "sub", "nested.txt"))
+      assert File.file?(File.join(dest, "sub", ".rsync-filter"))
+
+      FileUtils.rm_rf(dest)
+      Dir.mkdir(dest)
+      status, _, diagnostics = run_cli(
+        ["-a", "-FF", "-e", program, "#{source}/", "host:#{dest}"])
+      assert_equal 0, status, diagnostics
+      refute File.file?(File.join(dest, "sub", ".rsync-filter"))
+    end
+  end
+
+  # `-y` is a basis search the peer makes, so the peer is told the letter.
+  def test_fuzzy_reaches_the_peer
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "-y", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_match(/ -[A-Za-z]*y/, File.read(log))
+      end
+    end
+  end
+
+  # `--info=stats` prints the same report `--stats` does, on this side.
+  def test_info_stats_prints_the_stats_report
+    with_trees do |source, dest, program|
+      status, output, diagnostics = run_cli(
+        ["-a", "--info=stats", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_includes output, "Number of files:"
+    end
+  end
+end

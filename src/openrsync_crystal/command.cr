@@ -23,7 +23,8 @@ module OpenRsyncCrystal
       :bwlimit, :rsync_path, :backup_dir, :suffix, :contimeout, :compare_dest,
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
-      :partial_dir, :checksum_choice,
+      :partial_dir, :checksum_choice, :time_limit, :modify_window, :info,
+      :usermap, :groupmap, :chown,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -39,8 +40,8 @@ module OpenRsyncCrystal
       :partial, :backup, :bit8, :from0, :omit_dir_times, :omit_link_times,
       :acls, :fake_super, :dirs, :prune_empty, :list_only,
       :fsync, :preallocate, :open_noatime,
-      :ignore_missing_args, :delete_missing_args, :inplace, :mkpath,
-      :human_readable,
+      :ignore_missing_args, :delete_missing_args, :inplace, :human_readable,
+      :executability, :delay_updates, :mkpath, :super_user,
     }
 
     # rsync switches this port declines on purpose, with the reason. Each is a
@@ -54,6 +55,14 @@ module OpenRsyncCrystal
       # "unknown option" and exits 1 — and the list's order is the protocol's
       # rather than the sort implementation's in any case, so there is nothing
       # to ask for.
+      "remove-source-files" => "its session needs generator_messages, which the " \
+                               "ssh transport does not pass to the session yet",
+      "write-batch" => "a batch file is recorded by the session, which the ssh " \
+                       "transport does not yet let this side ask for",
+      "only-write-batch" => "a batch file is recorded by the session, which the ssh " \
+                            "transport does not yet let this side ask for",
+      "read-batch" => "replaying a batch needs a local destination with no peer, " \
+                      "which this command does not have yet",
       "use-qsort" => "stock rsync 3.5.0 has no such option (measured: it answers " \
                      "\"unknown option\" and exits 1), and this port always sorts a " \
                      "list the way the protocol compares it",
@@ -74,7 +83,9 @@ module OpenRsyncCrystal
       'd' => :dirs,
       'D' => :devices_specials,
       'e' => :rsh,
+      'E' => :executability,
       'f' => :filter,
+      'F' => :filter_merge,
       'g' => :preserve_gids,
       'h' => :human_readable,
       'H' => :hard_links,
@@ -98,13 +109,16 @@ module OpenRsyncCrystal
       'S' => :sparse,
       't' => :preserve_times,
       'T' => :temp_dir,
+      'U' => :atimes,
       'u' => :update,
       'v' => :verbose,
       'V' => :version,
       'W' => :whole_file,
       'x' => :one_file_system,
       'X' => :xattrs,
+      'y' => :fuzzy,
       'z' => :compress,
+      '@' => :modify_window,
     }
 
     # The long switches and, for each, the key and whether it turns a flag on
@@ -127,6 +141,8 @@ module OpenRsyncCrystal
       "compress-choice"     => {:compress_choice, true},
       "compress-level"      => {:compress_level, true},
       "contimeout"          => {:contimeout, true},
+      "i-d"                 => {:noimpdirs, false},
+      "i-r"                 => {:inc_recursive, true},
       "copy-dest"           => {:copy_dest, true},
       "copy-dirlinks"       => {:copy_dirlinks, true},
       "copy-links"          => {:copy_links, true},
@@ -155,6 +171,7 @@ module OpenRsyncCrystal
       "hard-links"          => {:hard_links, true},
       "human-readable"      => {:human_readable, true},
       "help"                => {:help, true},
+      "implied-dirs"        => {:noimpdirs, false},
       "delete-missing-args" => {:delete_missing_args, true},
       "ignore-errors"       => {:ignore_errors, true},
       "ignore-existing"     => {:ignore_existing, true},
@@ -173,12 +190,75 @@ module OpenRsyncCrystal
       "links"               => {:preserve_links, true},
       "log-file"            => {:log_file, true},
       "log-file-format"     => {:log_file_format, true},
+      "log-format"          => {:out_format, true},
       "list-only"           => {:list_only, true},
       "max-alloc"           => {:max_alloc, true},
       "max-delete"          => {:max_delete, true},
       "max-size"            => {:max_size, true},
       "min-size"            => {:min_size, true},
+      "old-d"               => {:dirs, true},
+      "old-dirs"            => {:dirs, true},
+      "omit-dir-times"      => {:omit_dir_times, true},
+      "omit-link-times"     => {:omit_link_times, true},
+      "no-A"                => {:acls, false},
+      "no-D"                => {:devices_specials, false},
+      "no-H"                => {:hard_links, false},
+      "no-N"                => {:absent_off, false},
+      "no-S"                => {:sparse, false},
+      "no-U"                => {:atimes, false},
+      "no-X"                => {:xattrs, false},
+      "no-backup"           => {:backup, false},
+      "no-bwlimit"          => {:bwlimit, false},
+      "no-c"                => {:checksum, false},
+      "no-checksum"         => {:checksum, false},
+      "no-compress"         => {:compress, false},
+      "no-contimeout"       => {:contimeout, false},
+      "no-d"                => {:dirs, false},
+      "no-from0"            => {:from0, false},
+      "no-g"                => {:preserve_gids, false},
+      "no-hard-links"       => {:hard_links, false},
+      "no-i"                => {:itemize, false},
+      "no-i-d"              => {:noimpdirs, true},
+      "no-i-r"              => {:inc_recursive, false},
+      "no-iconv"            => {:absent_off, false},
+      "no-inplace"          => {:inplace, false},
+      "no-itemize-changes"  => {:itemize, false},
+      "no-l"                => {:preserve_links, false},
+      "no-m"                => {:prune_empty, false},
+      "no-msgs2stderr"      => {:absent_off, false},
+      "no-numeric-ids"      => {:numeric_ids, false},
+      "no-o"                => {:preserve_uids, false},
+      "no-one-file-system"  => {:one_file_system, false},
+      "no-p"                => {:preserve_perms, false},
+      "no-progress"         => {:progress, false},
+      "no-s"                => {:secluded_args, false},
+      "no-sparse"           => {:sparse, false},
+      "no-super"            => {:super_user, false},
+      "no-t"                => {:preserve_times, false},
+      "no-timeout"          => {:absent_off, false},
+      "no-v"                => {:verbose, false},
+      "no-verbose"          => {:verbose, false},
+      "no-write-devices"    => {:absent_off, false},
+      "no-x"                => {:one_file_system, false},
+      "no-z"                => {:compress, false},
+      "append"              => {:append, true},
+      "append-verify"       => {:append_verify, true},
+      "atimes"              => {:atimes, true},
+      "chown"               => {:chown, true},
+      "delay-updates"       => {:delay_updates, true},
+      "executability"       => {:executability, true},
+      "fuzzy"               => {:fuzzy, true},
+      "groupmap"            => {:groupmap, true},
+      "info"                => {:info, true},
       "mkpath"              => {:mkpath, true},
+      "modify-window"       => {:modify_window, true},
+      "no-append"           => {:append, false},
+      "no-delay-updates"    => {:delay_updates, false},
+      "no-fuzzy"            => {:fuzzy, false},
+      "no-mkpath"           => {:mkpath, false},
+      "no-y"                => {:fuzzy, false},
+      "super"               => {:super_user, true},
+      "usermap"             => {:usermap, true},
       "no-J"                => {:omit_link_times, false},
       "no-O"                => {:omit_dir_times, false},
       "no-acls"             => {:acls, false},
@@ -235,12 +315,15 @@ module OpenRsyncCrystal
       "stats"               => {:stats, true},
       "suffix"              => {:suffix, true},
       "temp-dir"            => {:temp_dir, true},
+      "time-limit"          => {:time_limit, true},
       "times"               => {:preserve_times, true},
       "update"              => {:update, true},
       "verbose"             => {:verbose, true},
       "version"             => {:version, true},
       "whole-file"          => {:whole_file, true},
       "xattrs"              => {:xattrs, true},
+      "zc"                  => {:compress_choice, true},
+      "zl"                  => {:compress_level, true},
     }
 
     # The switches that are more than one flag: `-a` and `-D` each set several,
@@ -257,8 +340,10 @@ module OpenRsyncCrystal
         command.flags[:specials] = on
         nil
       },
+      # `--no-x` takes the count back to zero, as stock does (`-xx --no-x` carries
+      # no `x`), rather than taking one level off.
       one_file_system: ->(command : Command, on : Bool, _value : String?) {
-        command.filesystem_count += on ? 1 : -1
+        command.filesystem_count = on ? command.filesystem_count + 1 : 0
         nil
       },
       delete_unspecified: ->(command : Command, _on : Bool, _value : String?) {
@@ -331,8 +416,10 @@ module OpenRsyncCrystal
         command.verbose = -1
         nil
       },
+      # `--no-verbose` takes the count back to zero (`-vvv --no-v` sends no `-v`),
+      # and a quiet run stays quiet.
       verbose: ->(command : Command, on : Bool, _value : String?) {
-        command.verbose += on ? 1 : -1 unless command.verbose.negative?
+        command.verbose = on ? command.verbose + 1 : 0 unless command.verbose.negative?
         nil
       },
       help: ->(command : Command, _on : Bool, _value : String?) {
@@ -355,8 +442,11 @@ module OpenRsyncCrystal
         command.xattrs_count = on ? command.xattrs_count + 1 : 0
         nil
       },
+      # `--no-z` also drops a method named before it, as stock does (measured:
+      # `--compress-choice=zlib --no-z` sends no compression at all).
       compress: ->(command : Command, on : Bool, _value : String?) {
         command.flags[:compress] = on
+        command.compress_choice = nil unless on
         nil
       },
       compress_choice: ->(command : Command, _on : Bool, value : String?) {
@@ -454,8 +544,9 @@ module OpenRsyncCrystal
       },
       # `--bwlimit` is KiB per second unless a suffix says otherwise, and rsync
       # refuses a rate under 512 bytes a second (`0` is no limit).
-      bwlimit: ->(command : Command, _on : Bool, value : String?) {
-        command.bwlimit = Command.size("bwlimit", value, 'K', BWLIMIT_MIN)
+      # `--no-bwlimit` is the unset state, which is no limit.
+      bwlimit: ->(command : Command, on : Bool, value : String?) {
+        command.bwlimit = on ? Command.size("bwlimit", value, 'K', BWLIMIT_MIN) : 0_i64
         nil
       },
       max_size: ->(command : Command, _on : Bool, value : String?) {
@@ -503,11 +594,24 @@ module OpenRsyncCrystal
         command.backup_suffix = value
         nil
       },
-      contimeout: ->(command : Command, _on : Bool, value : String?) {
-        command.connect_timeout = Command.count("--contimeout", value).to_i32
+      contimeout: ->(command : Command, on : Bool, value : String?) {
+        command.connect_timeout = on ? Command.count("--contimeout", value).to_i32 : nil
         nil
       },
-      protocol: ->(command : Command, _on : Bool, value : String?) {
+      # `--time-limit` is a deadline on the whole run, which this port has no way
+      # to keep; only `0`, which stock reads as no limit, is accepted.
+      time_limit: ->(_command : Command, _on : Bool, value : String?) {
+        seconds = Command.count("--time-limit", value)
+        unless seconds.zero?
+          raise UsageError.new("--time-limit=#{value} is not honoured: this port " \
+                               "has no transfer deadline (only 0, no limit, is accepted)")
+        end
+        nil
+      },
+      # Negations of switches this port does not have (or declines), which stock
+      # accepts. Off is what this port does already, so there is nothing to set.
+      absent_off: ->(_command : Command, _on : Bool, _value : String?) { nil },
+      protocol:   ->(command : Command, _on : Bool, value : String?) {
         command.protocol = Command.protocol_version(value)
         nil
       },
@@ -521,6 +625,54 @@ module OpenRsyncCrystal
       },
       link_dest: ->(command : Command, _on : Bool, value : String?) {
         command.basedir(value, Core::BaseMode::Link, "--link-dest")
+        nil
+      },
+      # `-U` counts like `-X`: one carries access times, and `--no-U` clears them.
+      atimes: ->(command : Command, on : Bool, _value : String?) {
+        command.atimes_count = on ? command.atimes_count + 1 : 0
+        nil
+      },
+      # `-y` counts as well: the second one adds the alternate basis directories,
+      # and `--no-y` takes the count back to nothing.
+      fuzzy: ->(command : Command, on : Bool, _value : String?) {
+        command.fuzzy_count = on ? command.fuzzy_count + 1 : 0
+        nil
+      },
+      # `-F` is `--filter='dir-merge /.rsync-filter'`, and the second `-F` adds
+      # the exclude of that file's name after it (`add_filter_merge`).
+      filter_merge: ->(command : Command, _on : Bool, _value : String?) {
+        command.add_filter_merge
+        nil
+      },
+      # `--append` and `--append-verify` are one mode with two strengths, and the
+      # last word wins, as stock reads them (measured: `--append-verify --append`
+      # sends one `--append`).
+      append: ->(command : Command, on : Bool, _value : String?) {
+        command.append_mode = on ? Core::AppendMode::Append : Core::AppendMode::Off
+        nil
+      },
+      append_verify: ->(command : Command, _on : Bool, _value : String?) {
+        command.append_mode = Core::AppendMode::Verify
+        nil
+      },
+      modify_window: ->(command : Command, _on : Bool, value : String?) {
+        command.modify_window = Command.level("--modify-window", value)
+        nil
+      },
+      usermap: ->(command : Command, _on : Bool, value : String?) {
+        command.id_map(:usermap, value)
+        nil
+      },
+      groupmap: ->(command : Command, _on : Bool, value : String?) {
+        command.id_map(:groupmap, value)
+        nil
+      },
+      chown: ->(command : Command, _on : Bool, value : String?) {
+        command.chown(value)
+        nil
+      },
+      info: ->(command : Command, _on : Bool, value : String?) {
+        command.read_info(value.to_s)
         nil
       },
     }
@@ -672,6 +824,32 @@ module OpenRsyncCrystal
     # of the two the options record gets.
     property xattrs_count : Int32 = 0
 
+    # `-U` and `--atimes` count, and so does `-y`/`--fuzzy`: the count is what
+    # the options record gets, and `--no-U`/`--no-y` take it back to nothing.
+    property atimes_count : Int32 = 0
+    property fuzzy_count : Int32 = 0
+
+    # `--append` and `--append-verify`, as one mode, and `--modify-window`, which
+    # is nil when no window was named.
+    property append_mode : Core::AppendMode = Core::AppendMode::Off
+    property modify_window : Int32? = nil
+
+    # `--usermap`, `--groupmap` and `--chown`, as the specs the record takes. A
+    # `--chown` user or group part is the matching map with `*` as its name, and
+    # the flags say which map a `--chown` set, because a conflict names it.
+    @usermap : String? = nil
+    @groupmap : String? = nil
+    @chown_user : Bool = false
+    @chown_group : Bool = false
+
+    # How many `-F` were given: one reads `.rsync-filter` files, two also keep
+    # those files out of the transfer.
+    @filter_merges : Int32 = 0
+
+    # The first `--info` word this port cannot honour, which is refused unless a
+    # later `NONE` silences it (stock reads the words in order).
+    @info_refusal : String? = nil
+
     @basedir : Array(String) = [] of String
     @base_mode : Core::BaseMode = Core::BaseMode::Off
     @rsh_program : String = "ssh"
@@ -736,8 +914,9 @@ module OpenRsyncCrystal
       raise UsageError.new("unknown option --#{name}") if spec.nil?
 
       key, on = spec
+      # A negated value option (`--no-bwlimit`) takes no value: it is the unset state.
       value =
-        if VALUE_KEYS.includes?(key)
+        if VALUE_KEYS.includes?(key) && on
           if inline
             inline
           else
@@ -844,7 +1023,6 @@ module OpenRsyncCrystal
         # list-only run too.
         list_only: @flags[:list_only] || @operands.size == 1,
         fsync: @flags[:fsync],
-        mkpath: @flags[:mkpath],
         inplace: @flags[:inplace],
         partial_dir: @partial_dir,
         ignore_missing_args: @flags[:ignore_missing_args],
@@ -859,6 +1037,16 @@ module OpenRsyncCrystal
         log_format: @log_format,
         force_delete: @flags[:force_delete],
         from0: @flags[:from0],
+        append: @append_mode,
+        atimes: @atimes_count,
+        delay_updates: @flags[:delay_updates],
+        executability: @flags[:executability],
+        fuzzy: @fuzzy_count,
+        mkpath: @flags[:mkpath],
+        modify_window: @modify_window,
+        super_user: @flags[:super_user],
+        usermap: @usermap,
+        groupmap: @groupmap,
         files_from: !@files_from.nil?,
         # Only a list the *far end* opens is named in the record: a list this
         # side read is already in hand, and naming its file would put
@@ -906,11 +1094,149 @@ module OpenRsyncCrystal
           "the other copies attributes as data")
       end
 
+      # A doubled `-U` is rsync's other half as well: it also opens files without
+      # reading their access time (`--open-noatime`), which this port does not
+      # do for `-U`, so it is refused by name rather than half-honoured.
+      if @atimes_count > 1
+        raise UsageError.new(
+          "-UU is refused: rsync also opens files without reading their access " \
+          "time for it, which this port does not do (use -U alone)")
+      end
+
+      if @flags[:super_user] && @flags[:fake_super]
+        raise UsageError.new(
+          "--super and --fake-super describe opposite receiving sides: one applies " \
+          "privileged metadata, the other keeps it in attributes")
+      end
+      raise UsageError.new(@info_refusal.to_s) unless @info_refusal.nil?
+
+      settle_core_refusals
       settle_protocol
       settle_inc_recurse
 
       @ssh = SshOptions.new(program: @rsh_program, extra_args: @rsh_words,
         connect_timeout: @connect_timeout)
+    end
+
+    # The combinations the core refuses for an option set (`--append` beside
+    # `--whole-file`, `--partial-dir` or `--delay-updates`, and a map spec that
+    # does not parse), answered here before a peer is spawned. The core's own
+    # refusal is the same, but only once a session exists.
+    private def settle_core_refusals : Nil
+      @options.refuse_inplace_conflicts!
+      @options.validate_id_maps!
+    rescue ex : Core::Error
+      raise UsageError.new(ex.message.to_s)
+    end
+
+    # `-F`: `dir-merge /.rsync-filter`, and the second one adds the exclude of
+    # that file's name after it, as stock reads it. Named here, in order, so the
+    # rules keep the order they were given in.
+    def add_filter_merge : Nil
+      @filter_merges += 1
+      rules.add("dir-merge /.rsync-filter", Core::RuleType::None,
+        delimiter: rule_delimiter)
+      return unless @filter_merges == 2
+
+      rules.add("exclude .rsync-filter", Core::RuleType::None,
+        delimiter: rule_delimiter)
+    end
+
+    # `--usermap` and `--groupmap` take one spec each, and a `--chown` beside the
+    # same kind of map is refused by name, in either order (measured on stock).
+    def id_map(kind : Symbol, value : String?) : Nil
+      if kind == :usermap
+        raise UsageError.new("--usermap conflicts with prior --chown.") if @chown_user
+        raise UsageError.new("You can only specify --usermap once.") unless @usermap.nil?
+
+        @usermap = value.to_s
+      else
+        raise UsageError.new("--groupmap conflicts with prior --chown.") if @chown_group
+        raise UsageError.new("You can only specify --groupmap once.") unless @groupmap.nil?
+
+        @groupmap = value.to_s
+      end
+    end
+
+    # `--chown=USER:GROUP` is `--usermap=*:USER` and `--groupmap=*:GROUP`, and
+    # either part may be left out (`--chown=USER` names no group); a part that is
+    # empty names nothing (measured on stock).
+    def chown(value : String?) : Nil
+      user, _, group = value.to_s.partition(':')
+      unless user.empty?
+        raise UsageError.new("--chown conflicts with prior --usermap.") if @usermap && !@chown_user
+        raise UsageError.new("You can only specify a user-affecting --chown once.") if @chown_user
+
+        @chown_user = true
+        @usermap = "*:#{user}"
+      end
+      return if group.empty?
+
+      raise UsageError.new("--chown conflicts with prior --groupmap.") if @groupmap && !@chown_group
+      raise UsageError.new("You can only specify a group-affecting --chown once.") if @chown_group
+
+      @chown_group = true
+      @groupmap = "*:#{group}"
+    end
+
+    # `--info`: the words stock reads, NAME with an optional level. A word this
+    # port can print is honoured: STATS, PROGRESS1 (per-file progress, which is
+    # what `--progress` prints), and NONE, which silences both and any refusal
+    # before it. A word at level 0 asks for nothing and is accepted. Any other
+    # word that would print a line this port does not print is refused by name,
+    # where stock prints it; an unknown word is refused as stock refuses it.
+    INFO_NAMES = %w[ALL BACKUP COPY DEL FLIST HELP MISC MOUNT NAME NONE NONREG
+      PROGRESS REMOVE SKIP STATS SYMSAFE]
+
+    def read_info(value : String) : Nil
+      value.split(',').each do |word|
+        next if word.empty?
+
+        name = word.match(/\A[A-Za-z]*/).try(&.[0]).to_s
+        digits = word[name.size..]
+        unless INFO_NAMES.includes?(name.upcase) && digits.matches?(/\A\d*\z/)
+          raise UsageError.new("Unknown --info item: #{name.inspect}")
+        end
+
+        level = digits.empty? ? 1 : digits.to_i
+        apply_info(name.upcase, level, word)
+      end
+    end
+
+    private def apply_info(name : String, level : Int32, word : String) : Nil
+      case name
+      when "STATS"
+        @stats = level > 0
+      when "PROGRESS"
+        if level > 1
+          @info_refusal ||= "--info=#{word}: this port shows per-file progress " \
+                            "only, so PROGRESS2 (total progress) is not honoured"
+        else
+          @progress = level > 0
+        end
+      when "NONE"
+        silence_info
+      when "ALL"
+        if level.zero?
+          silence_info
+        else
+          @info_refusal ||= "--info=#{word}: this port does not print every report " \
+                            "stock prints, so ALL is not honoured"
+        end
+      when "HELP"
+        @info_refusal ||= "--info=help is not honoured: this port has no information table to print"
+      else
+        return if level.zero?
+
+        @info_refusal ||= "--info=#{word}: this port does not print that report " \
+                          "yet, so the level is not honoured"
+      end
+    end
+
+    private def silence_info : Nil
+      @stats = false
+      @progress = false
+      @info_refusal = nil
     end
 
     # A `--backup-dir` that names the destination's own directory is rsync's
@@ -1005,6 +1331,19 @@ module OpenRsyncCrystal
       if @inc_recurse_named && @inc_recurse_requested
         settle_floor(30, "cannot carry a chunked file list",
           "--inc-recursive needs a peer at protocol 30 or higher")
+      end
+      # A fuzzy basis is looked for among the peer's own names, which only a
+      # protocol-29 list carries (measured: stock refuses `-y` at 27 and 28).
+      if @fuzzy_count.positive?
+        settle_floor(29, "cannot look for a fuzzy basis",
+          "--fuzzy needs a peer at protocol 29 or higher")
+      end
+      # An access time is a field of every entry, and below 28 the flag word that
+      # carries it is one byte with no bit for a repeated time (measured: stock
+      # fails mid-list at 27, after the server started).
+      if @atimes_count.positive?
+        settle_floor(28, "cannot carry access times",
+          "--atimes needs a peer at protocol 28 or higher")
       end
       return unless attributes?
 
