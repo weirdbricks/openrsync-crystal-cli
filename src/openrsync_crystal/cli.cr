@@ -27,10 +27,7 @@ module OpenRsyncCrystal
 
     def run(words : Array(String), output : IO = STDOUT, diagnostics : IO = STDERR) : Int32
       command = Command.parse(words)
-      return help(output) if command.help?
-      return version(output) if command.version?
-
-      Transfer.new(command, output, diagnostics).run
+      answer(command, output) || Transfer.new(command, output, diagnostics).run
     rescue ex : ProtocolRangeError
       complain(diagnostics, ex.message)
       EXIT_PROTOCOL
@@ -84,8 +81,22 @@ module OpenRsyncCrystal
       end
     end
 
+    # The status of a run that only prints about the command itself, or nil when
+    # there is a transfer to do.
+    private def answer(command : Command, output : IO) : Int32?
+      return debug_help(output) if command.debug_help?
+      return help(output) if command.help?
+
+      version(output) if command.version?
+    end
+
     private def help(output : IO) : Int32
       output.puts Usage.text
+      0
+    end
+
+    private def debug_help(output : IO) : Int32
+      output.puts Usage::DEBUG_TEXT
       0
     end
 

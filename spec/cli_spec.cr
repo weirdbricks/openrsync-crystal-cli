@@ -14,6 +14,22 @@ class CLITest < Minitest::Test
     assert_empty diagnostics
   end
 
+  # Stock prints its table and exits 0 before it reads another word; a word
+  # before it that does not parse is still an error (measured).
+  def test_debug_help_prints_a_placeholder_and_succeeds
+    [%w[--debug=HELP], %w[--debug=help0], %w[--debug=FLIST2 --debug=HELP --frobnicate]].each do |words|
+      status, output, diagnostics = run_cli(words)
+
+      assert_equal 0, status
+      assert_includes output, "no --debug output yet"
+      assert_empty diagnostics
+    end
+
+    status, output, _ = run_cli(["--debug=BOGUS,HELP"])
+    assert_equal 1, status
+    assert_empty output
+  end
+
   # The range and the default are both named, because `--protocol` can move
   # within the range and a caller reading `--version` should see what it may
   # ask for without running `--help`.

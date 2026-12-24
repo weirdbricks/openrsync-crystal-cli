@@ -842,6 +842,9 @@ module OpenRsyncCrystal
     property? help : Bool = false
     property? version : Bool = false
 
+    # `--debug=HELP`, which prints its text and reads no further word.
+    property? debug_help : Bool = false
+
     # The operands, in the order given: sources and then the sink.
     getter operands : Array(String) = [] of String
 
@@ -1061,6 +1064,7 @@ module OpenRsyncCrystal
         else
           index = parse_short(word, words, index)
         end
+        return if debug_help?
       end
 
       finish
@@ -1434,14 +1438,14 @@ module OpenRsyncCrystal
     # separated. An item asks for nothing when it is empty, when it is `NONE`
     # (at any level, as stock silences everything with it), or when it is a word
     # at level 0. Any other word prints debug output this port does not write,
-    # so it is refused, once no later item has silenced it. `HELP` prints its
-    # table at any level, so it is refused at once. Stock refuses a word it does
+    # so it is refused, once no later item has silenced it. `HELP` stops
+    # the parse, and `CLI` prints `Usage::DEBUG_TEXT`. Stock refuses a word it does
     # not know with `Unknown --debug item`.
     DEBUG_WORDS = %w[ACL BACKUP BIND CHDIR CONNECT CMD DEL DELTASUM DUP EXIT
       FILTER FLIST FUZZY GENR HASH HLINK ICONV IO NSTR OWN PROTO RECV SEND TIME
       ALL NONE HELP]
 
-    def read_debug(value : String) : Nil
+    def read_debug(value : String)
       value.split(',').each do |word|
         next if word.empty?
 
@@ -1450,9 +1454,9 @@ module OpenRsyncCrystal
         unless DEBUG_WORDS.includes?(name) && digits.matches?(/\A\d*\z/)
           raise UsageError.new("Unknown --debug item: #{word.inspect}")
         end
-        if name == "HELP"
-          raise UsageError.new("--debug=help is not honoured: this port has no debug table to print")
-        end
+        # Stock prints its table here, at any level, and exits 0 before it reads
+        # another item or word (measured).
+        return @debug_help = true if name == "HELP"
 
         level_zero = !digits.empty? && digits.matches?(/\A0*\z/)
         if name == "NONE" || (name == "ALL" && level_zero)

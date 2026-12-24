@@ -112,6 +112,19 @@ module OpenRsyncCrystal
       `--no-` form asks for the single list every other run carries.
       TEXT
 
+    # What `--debug=HELP` prints: a placeholder for stock's table of words, which
+    # would promise output this port does not write.
+    DEBUG_TEXT = <<-TEXT
+      openrsync-crystal-cli has no --debug output yet.
+
+      Accepted, and silent:
+      NONE       Silence all --debug options (same as ALL0)
+      WORD0      Silence one of rsync's --debug words, such as FLIST0
+      HELP       Output this help message
+
+      Any other rsync --debug word asks for output and is refused.
+      TEXT
+
     def text : String
       TEXT
     end

@@ -373,9 +373,10 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   empty, `NONE` at any level, or a word of rsync's `--debug` list at level 0
   (case does not matter, `ALL0` works) is accepted, and `ALL0` or `NONE` after
   a word takes it back out, as stock does. Any item that prints debug output
-  (`ALL`, `FLIST`, `FLIST2`) is refused by name, and so is `HELP`, which prints
-  its own table at any level, and a word stock does not know. This port writes
-  no debug log.
+  (`ALL`, `FLIST`, `FLIST2`) is refused by name, and so is a word stock does
+  not know. This port writes no debug log, so `HELP` prints a placeholder
+  (`Usage::DEBUG_TEXT`) where stock prints its table; like stock's, it exits 0
+  without reading the words after it.
 - **`--munge-links` is the receiving side's, as stock's is.** A pull writes each
   symlink target with `/rsyncd-munged/` in front (measured: `ok -> t` lands as
   `/rsyncd-munged/t`). A push changes nothing, since stock never sends the option
