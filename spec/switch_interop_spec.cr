@@ -124,6 +124,34 @@ class SwitchInteropTest < Minitest::Test
     end
   end
 
+  # The client-only switches that change nothing this port writes are taken,
+  # and the peer is never told about them, as stock does (measured). A push
+  # still completes with the tree as it was.
+  def test_client_only_switches_are_taken_and_not_sent
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--old-args", "--blocking-io", "--outbuf=L", "--compress-threads=2",
+           "--stderr=errors", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+        refute_match(/old-args|blocking-io|outbuf|compress-threads|stderr/, File.read(log))
+      end
+    end
+  end
+
+  # The switches this port refuses by name, and the value the ones it takes
+  # must have. `--old-args` after `-s` turns the secluded form back off.
+  def test_refused_and_valued_switches_say_so
+    %w[--trust-sender --insecure-links --confine-root=/x --debug=NONE --stderr=all
+      --outbuf=x --compress-threads=x].each do |word|
+      assert_raises(UsageError) { Command.parse([word, "src/", "host:dest"]) }
+    end
+    refute Command.parse(%w[-s --old-args src/ host:dest]).protect_args?
+    assert Command.parse(%w[--old-args -s src/ host:dest]).protect_args?
+  end
+
   # `-U` is carried by the file list in both directions, so the peer is told
   # about it whichever way the transfer runs.
   def test_atimes_travel_in_both_directions

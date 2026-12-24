@@ -31,6 +31,8 @@ module OpenRsyncCrystal
       \t[--compare-dest=dir] [--copy-dest=dir] [--link-dest=dir]
       \t[--contimeout=seconds]
       \t[--stop-after=mins, --time-limit=mins] [--stop-at=y-m-dTh:m]
+      \t[--old-args] [--blocking-io] [--outbuf=N|L|B] [--compress-threads=num]
+      \t[--stderr=errors]
       \t[--copy-dirlinks, -k]
       \t[--copy-links, -L]
       \t[--copy-unsafe-links]

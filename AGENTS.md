@@ -302,6 +302,17 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
 - **`-M`/`--remote-option` goes on the peer's command line as given.** Each word
   is shell-quoted as one word, and nothing in this port reads it, so a word the
   peer refuses (`--foo`) fails the run as it does under stock.
+- **Client-only switches, taken and not sent.** `--old-args` (same as
+  `--no-secluded-args`), `--blocking-io`, `--outbuf=N|L|B`,
+  `--compress-threads=N` and `--stderr=errors` change nothing this port writes:
+  stock does not send them to the peer (measured), and the data a peer decodes is
+  the same. A value outside the stock set is refused. `--stderr=all` and
+  `--stderr=client` are refused by name, since they would send more to stderr
+  than this port does.
+- **Refused by name, though stock takes them.** `--trust-sender` (it would skip
+  the name checks this port keeps on every list), `--insecure-links` (this port
+  has no link checks to switch off), `--confine-root` (it confines a transfer to a
+  path this port does not confine) and `--debug` (this port writes no debug log).
 - **`--munge-links` is the receiving side's, as stock's is.** A pull writes each
   symlink target with `/rsyncd-munged/` in front (measured: `ok -> t` lands as
   `/rsyncd-munged/t`). A push changes nothing, since stock never sends the option

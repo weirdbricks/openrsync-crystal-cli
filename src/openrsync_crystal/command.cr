@@ -24,6 +24,7 @@ module OpenRsyncCrystal
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
       :partial_dir, :checksum_choice, :checksum_seed, :stop_after, :stop_at,
+      :outbuf, :compress_threads, :stderr,
       :modify_window, :info,
       :usermap, :groupmap, :chown, :chmod, :remote_option,
     }
@@ -64,6 +65,15 @@ module OpenRsyncCrystal
                             "transport does not yet let this side ask for",
       "read-batch" => "replaying a batch needs a local destination with no peer, " \
                       "which this command does not have yet",
+      "trust-sender" => "trusting the sender's list would skip the name checks " \
+                        "this port keeps on every list, so the switch is refused " \
+                        "rather than taken",
+      "insecure-links" => "this port has no link checks to switch off, so the " \
+                          "switch is refused rather than taken as a no-op",
+      "confine-root" => "it confines the transfer to a path this port does not " \
+                        "confine, so it is refused rather than ignored",
+      "debug" => "this port writes no debug log, so the switch is refused rather " \
+                 "than answered with an empty one",
       "use-qsort" => "stock rsync 3.5.0 has no such option (measured: it answers " \
                      "\"unknown option\" and exits 1), and this port always sorts a " \
                      "list the way the protocol compares it",
@@ -237,6 +247,11 @@ module OpenRsyncCrystal
       "no-p"                => {:preserve_perms, false},
       "no-progress"         => {:progress, false},
       "no-s"                => {:secluded_args, false},
+      "old-args"            => {:secluded_args, false},
+      "blocking-io"         => {:absent_off, true},
+      "outbuf"              => {:outbuf, true},
+      "compress-threads"    => {:compress_threads, true},
+      "stderr"              => {:stderr, true},
       "no-sparse"           => {:sparse, false},
       "no-super"            => {:super_user, false},
       "no-t"                => {:preserve_times, false},
@@ -629,10 +644,35 @@ module OpenRsyncCrystal
         command.stop_at = Command.stop_at(value)
         nil
       },
-      # Negations of switches this port does not have (or declines), which stock
-      # accepts. Off is what this port does already, so there is nothing to set.
+      # Switches that change nothing this port writes, which stock accepts: a
+      # negation (off is what this port does already), and `--blocking-io`,
+      # which only says how the remote shell's I/O is blocked.
       absent_off: ->(_command : Command, _on : Bool, _value : String?) { nil },
-      protocol:   ->(command : Command, _on : Bool, value : String?) {
+      # `--outbuf` says how stdout is buffered. The lines this port prints are the
+      # same whichever way it is buffered, so only the stock modes are taken.
+      outbuf: ->(_command : Command, _on : Bool, value : String?) {
+        unless %w[N L B].includes?(value.to_s)
+          raise UsageError.new("--outbuf=#{value} is refused: use N, L or B")
+        end
+        nil
+      },
+      # `--compress-threads` sets how many threads compress one stream. The data
+      # a peer decodes is the same on one thread, so the count is only checked.
+      compress_threads: ->(_command : Command, _on : Bool, value : String?) {
+        Command.count("--compress-threads", value)
+        nil
+      },
+      # `--stderr` says which messages reach stderr. This port sends its errors
+      # there and nothing else, which is the `errors` mode; the other two would
+      # send more than it does, so they are refused by name.
+      stderr: ->(_command : Command, _on : Bool, value : String?) {
+        unless value.to_s == "errors"
+          raise UsageError.new("--stderr=#{value} is refused: this port sends only " \
+                               "its errors to stderr, which is --stderr=errors")
+        end
+        nil
+      },
+      protocol: ->(command : Command, _on : Bool, value : String?) {
         command.protocol = Command.protocol_version(value)
         nil
       },
