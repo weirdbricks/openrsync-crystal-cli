@@ -18,11 +18,27 @@ module OpenRsyncCrystal
     # `--max-delete` held back.
     DELETE_LIMIT = 25
 
+    # Status rsync gives a run that was stopped by a signal (`RERR_SIGNAL`).
+    EXIT_SIGNAL = Core::Server::EXIT_SIGNAL
+
+    # The signals that stop a run the way stock's do: the run ends, keeps or
+    # removes its partial file as the core does for a closed connection, and
+    # exits EXIT_SIGNAL.
+    STOP_SIGNALS = [Signal::INT, Signal::TERM, Signal::HUP]
+
+    # Stops the role of the transfer in progress, or nil while the connection is
+    # still being set up. Set by the role's block, once it exists.
+    @stop : Proc(Nil)? = nil
+
+    # Whether a stop signal arrived during the transfer.
+    @interrupted : Bool
+
     def initialize(@command : Command, @output : IO = STDOUT, @diagnostics : IO = STDERR)
       @stats = Core::TransferStats.new
       @errors = 0_i64
       @vanished = false
       @delete_limit = false
+      @interrupted = false
     end
 
     def run : Int32
@@ -45,9 +61,9 @@ module OpenRsyncCrystal
           # (measured), which is the whole point of the option.
           0
         elsif mode == :sender
-          push(host, sink_end.path, source_ends, names)
+          interruptible { push(host, sink_end.path, source_ends, names) }
         else
-          pull(host, source_ends.map(&.path), sink_end.path, names)
+          interruptible { pull(host, source_ends.map(&.path), sink_end.path, names) }
         end
       report(started)
       status
@@ -202,6 +218,7 @@ module OpenRsyncCrystal
         sender.diagnostics = @diagnostics
         sender.progress = Core::Progress.new(@output) if @command.progress?
         sender.listing_io = @output if options.list_only
+        @stop = -> { sender.stop }
         begin
           sender.run
           @stats = sender.stats
@@ -228,6 +245,7 @@ module OpenRsyncCrystal
         receiver.itemize_io = @output if @command.itemize? || @command.out_format
         receiver.progress = Core::Progress.new(@output) if @command.progress?
         receiver.listing_io = @output if options.list_only
+        @stop = -> { receiver.stop }
         begin
           receiver.run
           @stats = receiver.stats
@@ -247,8 +265,45 @@ module OpenRsyncCrystal
     # run into a partial one.
     private def finish(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
       status = settle(outcome)
-      report_closing(status)
+      report_closing(status) unless @interrupted
       status
+    end
+
+    # Runs one transfer with the stop signals trapped. The first signal asks the
+    # role to stop, which ends its run through the error path a closed
+    # connection takes, so the partial file is kept or removed as it is then,
+    # and the run exits EXIT_SIGNAL whatever the peer made of it. A signal that
+    # arrives while the connection is still being set up has no role to stop, so
+    # the run is given up there. A second signal does not wait for the peer.
+    private def interruptible(& : -> Int32) : Int32
+      STOP_SIGNALS.each { |signal| signal.trap { interrupt } }
+      begin
+        status = yield
+      rescue error : Exception
+        # Whatever the stop made the connection raise is the stop's, not a
+        # failure of its own.
+        raise error unless @interrupted
+
+        status = EXIT_SIGNAL
+      end
+      return status unless @interrupted
+
+      report_closing(EXIT_SIGNAL)
+      EXIT_SIGNAL
+    ensure
+      STOP_SIGNALS.each(&.reset)
+    end
+
+    private def interrupt : Nil
+      exit EXIT_SIGNAL if @interrupted
+
+      @interrupted = true
+      if stop = @stop
+        stop.call
+      else
+        report_closing(EXIT_SIGNAL)
+        exit EXIT_SIGNAL
+      end
     end
 
     # Stock settles 23 over 24 over 25 when more than one applies (measured).
@@ -272,6 +327,9 @@ module OpenRsyncCrystal
       when DELETE_LIMIT
         @diagnostics.puts "#{CLI::PROGRAM} error: the --max-delete limit stopped " \
                           "deletions (code #{status})"
+      when EXIT_SIGNAL
+        @diagnostics.puts "#{CLI::PROGRAM} error: received SIGINT, SIGTERM, or " \
+                          "SIGHUP (code #{status})"
       end
     rescue IO::Error
       # A closed diagnostic stream does not change the status.

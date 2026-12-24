@@ -224,6 +224,11 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   CLI hands over a `FilesFrom::Source` and no names at all, and the prefix is
   checked against the transfer's far end here — before anything is spawned —
   because only this side knows which end that is.
+- **A signal during connection setup exits at once.** INT, TERM and HUP stop a
+  transfer that has a role to stop (`Sender#stop`, `Receiver#stop`) and exit
+  20 as stock does, with the partial file kept or removed as the core does. A
+  signal before the role exists exits 20 without waiting, and the ssh child is
+  left to its own end: the ssh shard has no way to stop a connect in progress.
 - **`-e` is one word here too.** The shell has to quote it, exactly as
   openrsync expects, because the core splits it the same way.
 - **`-X` and `-A` raise the default protocol to 30**, and `-z` does too, for
