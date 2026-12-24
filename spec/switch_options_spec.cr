@@ -130,12 +130,23 @@ class SwitchOptionsTest < Minitest::Test
     refute Command.parse(%w[src/ dest]).options.removes_sources?
   end
 
-  # The batch switches are refused by name, with the reason that is still true:
-  # their sessions need what the transport does not pass yet.
-  def test_batches_are_refused
-    %w[--write-batch=b --only-write-batch=b --read-batch=b].each do |word|
-      error = assert_raises(UsageError) { Command.parse([word, "src/", "dest"]) }
-      assert_includes error.message.to_s, "#{word.split("=").first} is refused"
+  # The two batch recordings and the replay parse into the record; the pairs
+  # that cannot mean anything, and a name the core does not hold, are refused by
+  # name before anything is spawned.
+  def test_batch_switches_parse_into_the_record
+    assert_equal "b.batch", Command.parse(%w[--write-batch=b.batch src/ host:dest]).options.write_batch
+    assert_equal "b.batch", Command.parse(%w[--only-write-batch=b.batch host:src/ dest]).options.only_write_batch
+    assert_equal "b.batch", Command.parse(%w[--read-batch=b.batch dest]).options.read_batch
+    assert Command.parse(%w[--read-batch=b.batch dest]).options.replaying?
+  end
+
+  def test_batch_conflicts_are_refused
+    error = assert_raises(UsageError) do
+      Command.parse(%w[--write-batch=b --read-batch=b dest])
     end
+    assert_includes error.message.to_s, "cannot be used together"
+
+    error = assert_raises(UsageError) { Command.parse(%w[--write-batch= src/ host:dest]) }
+    assert_includes error.message.to_s, "batch file name is empty"
   end
 end

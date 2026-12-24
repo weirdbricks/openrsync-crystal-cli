@@ -24,7 +24,8 @@ module OpenRsyncCrystal
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
       :partial_dir, :checksum_choice, :time_limit, :modify_window, :info,
-      :usermap, :groupmap, :chown, :timeout,
+      :usermap, :groupmap, :chown, :timeout, :write_batch, :only_write_batch,
+      :read_batch,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -55,12 +56,6 @@ module OpenRsyncCrystal
       # "unknown option" and exits 1 — and the list's order is the protocol's
       # rather than the sort implementation's in any case, so there is nothing
       # to ask for.
-      "write-batch" => "a batch file is recorded by the session, which the ssh " \
-                       "transport does not yet let this side ask for",
-      "only-write-batch" => "a batch file is recorded by the session, which the ssh " \
-                            "transport does not yet let this side ask for",
-      "read-batch" => "replaying a batch needs a local destination with no peer, " \
-                      "which this command does not have yet",
       "use-qsort" => "stock rsync 3.5.0 has no such option (measured: it answers " \
                      "\"unknown option\" and exits 1), and this port always sorts a " \
                      "list the way the protocol compares it",
@@ -303,6 +298,9 @@ module OpenRsyncCrystal
       "recursive"           => {:recursive, true},
       "relative"            => {:relative, true},
       "remove-source-files" => {:remove_source_files, true},
+      "write-batch"         => {:write_batch, true},
+      "only-write-batch"    => {:only_write_batch, true},
+      "read-batch"          => {:read_batch, true},
       "rsh"                 => {:rsh, true},
       "rsync-path"          => {:rsync_path, true},
       "safe-links"          => {:safe_links, true},
@@ -608,6 +606,21 @@ module OpenRsyncCrystal
         end
         nil
       },
+      # The three batch switches name a file this side writes or reads. The name
+      # is checked the way the core checks it, and refused by name when it is not
+      # one this port holds.
+      write_batch: ->(command : Command, _on : Bool, value : String?) {
+        command.write_batch = Command.batch_name("--write-batch", value)
+        nil
+      },
+      only_write_batch: ->(command : Command, _on : Bool, value : String?) {
+        command.only_write_batch = Command.batch_name("--only-write-batch", value)
+        nil
+      },
+      read_batch: ->(command : Command, _on : Bool, value : String?) {
+        command.read_batch = Command.batch_name("--read-batch", value)
+        nil
+      },
       # `--timeout` is the I/O deadline on the peer's reads of this side, and 0
       # (`--no-timeout`) is none.
       timeout: ->(command : Command, on : Bool, value : String?) {
@@ -771,6 +784,12 @@ module OpenRsyncCrystal
     # `--timeout=N` in seconds, or 0 for none: the I/O deadline this side applies
     # to the peer's stream, and the one the peer is told on its command line.
     property timeout : Int32 = 0
+
+    # `--write-batch=FILE` and `--only-write-batch=FILE` record the transfer into
+    # FILE; `--read-batch=FILE` replays such a file into the destination.
+    property write_batch : String? = nil
+    property only_write_batch : String? = nil
+    property read_batch : String? = nil
 
     # The protocol this side announces when no `--protocol` is named: the one
     # stock rsync 3.5.0 announces, so a default run puts the same command line
@@ -1033,7 +1052,7 @@ module OpenRsyncCrystal
         prune_empty: @flags[:prune_empty],
         # One operand is a listing, as stock rsync reads it, which is the
         # list-only run too.
-        list_only: @flags[:list_only] || @operands.size == 1,
+        list_only: @flags[:list_only] || (@operands.size == 1 && @read_batch.nil?),
         fsync: @flags[:fsync],
         inplace: @flags[:inplace],
         partial_dir: @partial_dir,
@@ -1094,6 +1113,9 @@ module OpenRsyncCrystal
         fake_super: @flags[:fake_super],
         remove_source_files: @flags[:remove_source_files] ? 1 : 0,
         timeout: @timeout,
+        write_batch: @write_batch,
+        only_write_batch: @only_write_batch,
+        read_batch: @read_batch,
       )
 
       # The one combination of the attribute switches that cannot mean
@@ -1138,6 +1160,7 @@ module OpenRsyncCrystal
     # refusal is the same, but only once a session exists.
     private def settle_core_refusals : Nil
       @options.refuse_inplace_conflicts!
+      @options.refuse_batch_conflicts!
       @options.validate_id_maps!
     rescue ex : Core::Error
       raise UsageError.new(ex.message.to_s)
@@ -1553,6 +1576,16 @@ module OpenRsyncCrystal
 
     # A plain count, `--max-delete` and `--contimeout` being counts of things
     # rather than sizes.
+    # A batch file's name, as the core checks it. The name is the caller's, and
+    # the core's own message (a control byte, an empty name) is the reason.
+    def self.batch_name(option : String, value : String?) : String
+      name = value.to_s
+      Core::Batch.validate_name!(name)
+      name
+    rescue error : Core::Error
+      raise UsageError.new("#{option}: #{error.message}")
+    end
+
     def self.count(option : String, value : String?) : Int64
       text = value.to_s
       number = text.to_i64?

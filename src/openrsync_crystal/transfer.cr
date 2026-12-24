@@ -49,6 +49,8 @@ module OpenRsyncCrystal
     end
 
     def run : Int32
+      return replay if @command.options.replaying?
+
       sources, sink = operands
       source_ends = sources.map { |word| Endpoint.parse(word) }
       sink_end = sink.try { |word| Endpoint.parse(word) }
@@ -56,6 +58,7 @@ module OpenRsyncCrystal
 
       mode, host = mode_and_host(source_ends, sink_end, remote)
       check_name_list(host)
+      check_recording(mode)
       source_ends = without_missing_args(mode, source_ends)
       names = names_for(source_ends.map(&.path), mode == :sender)
       # A listing has no sink, and what it would write there is never written:
@@ -77,6 +80,56 @@ module OpenRsyncCrystal
         end
       report(started)
       status
+    end
+
+    # `--read-batch` replays a recording into one destination. The recording is
+    # the sender, so there is no source, no peer and nothing spawned; the core's
+    # receiver reads the file and applies it (`Core::Batch.replay`). With a
+    # destination named it writes there, and with none it writes the current
+    # directory.
+    private def replay : Int32
+      if @command.operands.size > 1
+        raise UsageError.new("--read-batch takes one destination and no source")
+      end
+
+      path = @command.options.read_batch.to_s
+      sink = @command.operands.first? || "."
+      # A name that is not there is stock's own file error; anything else that
+      # is not a regular file is the core's to refuse, with its own words.
+      unless File.exists?(path) || File.symlink?(path)
+        @diagnostics.puts "#{CLI::PROGRAM}: [Receiver] Batch file #{path.inspect} " \
+                          "open error: No such file or directory (2)"
+        @diagnostics.puts "#{CLI::PROGRAM} error: error in file IO " \
+                          "(code #{Core::Server::EXIT_FILEIO})"
+        return Core::Server::EXIT_FILEIO
+      end
+
+      started = Time.instant
+      status = interruptible { replay_into(path, sink) }
+      report(started)
+      status
+    end
+
+    private def replay_into(path : String, sink : String) : Int32
+      receiver = Core::Batch.replay(path, @command.options, sink, @command.rules)
+      @stats = receiver.stats
+      @errors = receiver.errors
+      @vanished = receiver.vanished?
+      @delete_limit = receiver.delete_limit_reached?
+      finish_status(0)
+    end
+
+    # `--only-write-batch` is answered for a pull (this side receives and records
+    # what the peer sends, and writes nothing). A push that records only would
+    # have to hold its bytes back from a receiving peer that is still waiting
+    # for them, which the core does not run (`Sender#run`, `ServerArgs.build`),
+    # so it is refused here, before anything is spawned.
+    private def check_recording(mode : Symbol) : Nil
+      return unless mode == :sender && @command.options.only_write_batch
+
+      raise UsageError.new(
+        "--only-write-batch cannot be used for a push here: the core's sender cannot " \
+        "hold its bytes back for a receiving peer (use --write-batch, or a pull)")
     end
 
     # The last operand is the sink and the rest are sources, as `fargs_parse()`
@@ -294,7 +347,12 @@ module OpenRsyncCrystal
     # passed through; only the entries this side could not move turn a good
     # run into a partial one.
     private def finish(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
-      status = settle(outcome)
+      finish_status(outcome.status)
+    end
+
+    # The status a run that moved what it could ends with, with its closing line.
+    private def finish_status(peer : Int32) : Int32
+      status = settle(peer)
       report_closing(status) unless @interrupted
       status
     end
@@ -388,8 +446,8 @@ module OpenRsyncCrystal
     end
 
     # Stock settles 23 over 24 over 25 when more than one applies (measured).
-    private def settle(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
-      return outcome.status unless outcome.status.zero?
+    private def settle(peer : Int32) : Int32
+      return peer unless peer.zero?
       return PARTIAL unless @errors.zero?
       return VANISHED if @vanished
       return DELETE_LIMIT if @delete_limit

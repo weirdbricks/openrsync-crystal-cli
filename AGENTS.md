@@ -278,10 +278,21 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   port does not, which the peer does not act on by default. `--time-limit` is a
   transfer deadline this port cannot keep, so only `--time-limit=0` (no limit)
   is accepted and any other value is refused by name.
-- **Switches this port refuses by name, though stock takes them.**
-  `--write-batch`, `--only-write-batch` and `--read-batch` need the transport to
-  pass `batch:`/`recording:` and a local replay path with no peer. Each is
-  refused with its reason until that exists.
+- **Batch files (`--write-batch`, `--only-write-batch`, `--read-batch`).** A
+  recording is the core's `Batch`: the ssh transport builds the session with
+  `recording:` when the options record, which pins the digest and the zlib
+  stream a replay can read. `--read-batch` replays with no peer (`Transfer#replay`,
+  `Core::Batch.replay`) and takes one destination; a single operand is a
+  destination, not a listing. Measured against stock 3.5.0 both ways, with and
+  without `-z`, for a push and a pull: a batch from either client replays to the
+  source's tree with either client. A missing batch is exit 11 with stock's
+  words. Refused by name: `--only-write-batch` on a push, because the core's
+  sender cannot hold its bytes back from a receiving peer that waits for them
+  (stock does it through the peer's own `--only-write-batch`); and `--read-batch`
+  with a source. Not done, because the core has no such part: the `FILE.sh`
+  script stock writes beside a batch, and item lines or progress from a replay
+  (the core's replay has no output hook). A signal during a replay exits 20 at
+  once, leaving whatever the replay had written.
   A doubled `-U` (`-UU`, whose other half is `--open-noatime`) is refused.
 - **`--info` honours only what it can print.** STATS, PROGRESS1 and NONE are
   honoured; a level of 0 is accepted; every other word that would print a line
