@@ -9,6 +9,16 @@ class TransferTest < Minitest::Test
   include TreeAssertions
   include InteropTrees
 
+  # An older copy of the nested file at the destination, changed in its first
+  # line, so a transfer matches most of it.
+  private def seed_older_copy(dest : String) : Nil
+    target = File.join(dest, "sub", "nested.txt")
+    Dir.mkdir_p(File.dirname(target))
+    File.write(target, "changed line\n" + "nested line\n" * 63)
+    old = Time.unix(1_600_000_000)
+    File.utime(old, old, target)
+  end
+
   def test_a_push_reaches_stock_rsync_through_the_remote_shell
     with_trees do |source, dest, program|
       status, _, diagnostics = run_cli(
@@ -72,6 +82,48 @@ class TransferTest < Minitest::Test
 
       assert_equal 0, status, diagnostics
       assert_same_tree source, dest
+    end
+  end
+
+  # Below protocol 30 nothing is negotiated: `-z` is the legacy `zlib` stream,
+  # which both ends write with no name list. Both directions at 27, 28 and 29,
+  # with an older copy of a nested file at the destination so matched data
+  # reaches the compressor's dictionary on both ends.
+  def test_a_compressed_transfer_below_protocol_30_reaches_stock_rsync
+    [27, 28, 29].each do |protocol|
+      with_trees do |source, dest, program|
+        seed_older_copy(dest)
+        status, _, diagnostics = run_cli(
+          ["-a", "-z", "--protocol=#{protocol}", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+      end
+
+      with_trees do |source, dest, program|
+        seed_older_copy(dest)
+        status, _, diagnostics = run_cli(
+          ["-a", "-z", "--protocol=#{protocol}", "-e", program, "host:#{source}/", dest])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+      end
+    end
+  end
+
+  # A named method below protocol 30 is the one the command line gave, as it is
+  # above: stock rsync at 27, 28 and 29 writes the method `--compress-choice` names.
+  def test_a_named_method_below_protocol_30_reaches_stock_rsync
+    [{27, "zstd"}, {28, "zlibx"}, {29, "zlib"}].each do |protocol, method|
+      with_trees do |source, dest, program|
+        seed_older_copy(dest)
+        status, _, diagnostics = run_cli(
+          ["-a", "--compress-choice=#{method}", "--protocol=#{protocol}", "-e", program,
+           "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_same_tree source, dest
+      end
     end
   end
 

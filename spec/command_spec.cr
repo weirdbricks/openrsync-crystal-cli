@@ -288,12 +288,14 @@ class CommandTest < Minitest::Test
     assert_equal 31, command.protocol
   end
 
-  # A caller that named a protocol without the name lists is told rather than
-  # having its choice overruled.
-  def test_compression_below_protocol_30_is_refused_when_the_protocol_was_named
-    error = assert_raises(UsageError) { Command.parse(%w[-z --protocol=27 src/ dest]) }
+  # Below protocol 30 nothing is negotiated: `-z` is the legacy `zlib` stream
+  # and a named method is the one it names, so a named lower protocol is kept.
+  def test_compression_below_protocol_30_is_kept_when_the_protocol_was_named
+    command = Command.parse(%w[-z --protocol=27 src/ dest])
 
-    assert_includes error.message.to_s, "cannot compress"
+    assert command.compression?
+    assert_equal 27, command.protocol
+    assert_equal 28, Command.parse(%w[--compress-choice=zstd --protocol=28 src/ dest]).protocol
   end
 
   def test_every_method_rsync_knows_can_be_named
