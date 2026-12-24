@@ -39,7 +39,8 @@ module OpenRsyncCrystal
       :partial, :backup, :bit8, :from0, :omit_dir_times, :omit_link_times,
       :acls, :fake_super, :dirs, :prune_empty, :list_only,
       :fsync, :preallocate, :open_noatime,
-      :ignore_missing_args, :delete_missing_args, :inplace, :human_readable,
+      :ignore_missing_args, :delete_missing_args, :inplace, :mkpath,
+      :human_readable,
     }
 
     # rsync switches this port declines on purpose, with the reason. Each is a
@@ -177,6 +178,7 @@ module OpenRsyncCrystal
       "max-delete"          => {:max_delete, true},
       "max-size"            => {:max_size, true},
       "min-size"            => {:min_size, true},
+      "mkpath"              => {:mkpath, true},
       "no-J"                => {:omit_link_times, false},
       "no-O"                => {:omit_dir_times, false},
       "no-acls"             => {:acls, false},
@@ -296,6 +298,8 @@ module OpenRsyncCrystal
         nil
       },
       itemize: ->(command : Command, on : Bool, _value : String?) {
+        # A second `-i` is `-ii`: the unchanged names are itemized as well.
+        command.itemize_all = command.itemize?
         command.itemize = on
         nil
       },
@@ -548,6 +552,7 @@ module OpenRsyncCrystal
     property? stats : Bool = false
     property? progress : Bool = false
     property? itemize : Bool = false
+    property? itemize_all : Bool = false
 
     # `-h`/`--help` and `-V`/`--version`, which stop before any transfer.
     property? help : Bool = false
@@ -839,6 +844,7 @@ module OpenRsyncCrystal
         # list-only run too.
         list_only: @flags[:list_only] || @operands.size == 1,
         fsync: @flags[:fsync],
+        mkpath: @flags[:mkpath],
         inplace: @flags[:inplace],
         partial_dir: @partial_dir,
         ignore_missing_args: @flags[:ignore_missing_args],
@@ -848,6 +854,7 @@ module OpenRsyncCrystal
         max_alloc: @max_alloc,
         max_alloc_arg: @max_alloc_arg,
         out_format: @out_format,
+        itemize_all: @itemize_all,
         log_file: @log_file,
         log_format: @log_format,
         force_delete: @flags[:force_delete],
@@ -1003,6 +1010,17 @@ module OpenRsyncCrystal
 
       settle_floor(30, "cannot carry #{attribute_switches}",
         "an attribute block is written with the byte-reduced form protocol 30 added")
+    end
+
+    # Whether this run's report or log has item lines in it: `-i`, a log file, or
+    # an `--out-format` that names the change (`%i`).
+    def item_lines? : Bool
+      return true if itemize? || !log_file.nil?
+
+      format = out_format
+      return false unless format
+
+      Core::LogFile::Format.parse(format, "--out-format").has?('i')
     end
 
     # One switch's protocol floor. The default is above every floor, so a floor

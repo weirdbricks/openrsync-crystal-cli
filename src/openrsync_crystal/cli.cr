@@ -70,7 +70,8 @@ module OpenRsyncCrystal
     # each refusal the core keeps apart, and the protocol's for everything else.
     def core_status(error : Core::Error) : Int32
       case error
-      when Core::RefusedName, Core::Backup::Refused
+      when Core::RefusedName, Core::Backup::Refused,
+           Core::LocalFileError, Core::DestinationNotDirectory
         error.exit_status
       when Core::Rules::RuleFileError
         Core::Server::EXIT_FILEIO

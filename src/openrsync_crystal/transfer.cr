@@ -48,7 +48,6 @@ module OpenRsyncCrystal
       remote = source_ends.select(&.remote?)
 
       mode, host = mode_and_host(source_ends, sink_end, remote)
-      check_reports(mode)
       check_name_list(host)
       source_ends = without_missing_args(mode, source_ends)
       names = names_for(source_ends.map(&.path), mode == :sender)
@@ -132,36 +131,6 @@ module OpenRsyncCrystal
       host
     end
 
-    # The reports are the receiving side's, and a remote receiver's never reach
-    # this process's stdout, so a push would silently report nothing at all.
-    # Every switch that asks for one is refused by name rather than accepted and
-    # dropped.
-    #
-    # Re-checked against the core and the ssh transport once both grew their
-    # connection options, and still refused: the wire now *keeps* a peer's
-    # non-data frames (`Wire#peer_messages`, bounded and truncated), but no role
-    # reads them and nothing here can turn one into the itemized line or the log
-    # line it was, so `-i` on a push would still print nothing. Printing a
-    # remote receiver's report is a feature of its own, not a switch this side
-    # can pass along.
-    private def check_reports(mode : Symbol) : Nil
-      return unless mode == :sender
-      return unless @command.itemize? || @command.out_format || @command.log_file
-
-      raise UsageError.new(
-        "-i itemizes the receiving side, which a remote receiver cannot report yet") if @command.itemize?
-
-      if @command.out_format
-        raise UsageError.new(
-          "--out-format prints the receiving side's report, which a remote " \
-          "receiver cannot send back yet")
-      end
-
-      raise UsageError.new(
-        "--log-file is written by the receiving side, and a remote receiver's " \
-        "log cannot be written here yet")
-    end
-
     # `--ignore-missing-args` on a push is answered here rather than by the
     # core, because a push's sources are this machine's paths and the name has
     # to be gone before the list is built.
@@ -235,9 +204,23 @@ module OpenRsyncCrystal
         "hostname #{host}")
     end
 
+    # A push's lines are the sender's own, and the receiving peer says what each
+    # name's change was: `-i` asks for `--log-format=%i` (`%i%I` for `-ii`), and
+    # the core writes that from the format the options carry, so `-i` alone
+    # names the default format. `--out-format` and `--log-file` need nothing
+    # more here; the core prints the lines to this side's own output and log.
     private def push(host : String, sink : String, source_ends : Array(Endpoint),
                      names : Array(Core::FilesFrom::Name)?) : Int32
+      if @command.item_lines? && @command.protocol < 29
+        raise UsageError.new(
+          "--protocol=#{@command.protocol} cannot itemize a push: the peer's change " \
+          "flags travel from protocol 29")
+      end
+
       options = @command.options
+      if @command.itemize? && @command.out_format.nil?
+        options = options.copy_with(out_format: Core::LogFile::DEFAULT_FORMAT)
+      end
       outcome = SshTransport.connect(options, :sender,
         host: host, ssh: @command.ssh, sink: sink,
         verbose: @command.verbose, stderr_sink: @diagnostics,
@@ -247,6 +230,7 @@ module OpenRsyncCrystal
           @command.rules, names)
         sender.diagnostics = @diagnostics
         sender.progress = Core::Progress.new(@output) if @command.progress?
+        sender.itemize_io = @output if @command.itemize? || @command.out_format
         sender.listing_io = @output if options.list_only
         @stop = -> { sender.stop }
         begin
