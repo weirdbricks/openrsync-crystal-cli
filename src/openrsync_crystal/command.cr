@@ -1574,8 +1574,6 @@ module OpenRsyncCrystal
       number
     end
 
-    # A plain count, `--max-delete` and `--contimeout` being counts of things
-    # rather than sizes.
     # A batch file's name, as the core checks it. The name is the caller's, and
     # the core's own message (a control byte, an empty name) is the reason.
     def self.batch_name(option : String, value : String?) : String
@@ -1586,6 +1584,8 @@ module OpenRsyncCrystal
       raise UsageError.new("#{option}: #{error.message}")
     end
 
+    # A plain count, `--max-delete` and `--contimeout` being counts of things
+    # rather than sizes.
     def self.count(option : String, value : String?) : Int64
       text = value.to_s
       number = text.to_i64?

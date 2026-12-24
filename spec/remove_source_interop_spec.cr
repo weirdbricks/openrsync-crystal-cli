@@ -25,6 +25,22 @@ class RemoveSourceInteropTest < Minitest::Test
     end
   end
 
+  # Below protocol 30 a pushing side writes unframed, whatever this option asks
+  # a receiving side to report.
+  def test_push_removes_the_sources_at_old_protocols
+    [27, 29].each do |protocol|
+      with_trees do |source, dest, program|
+        status, _, diagnostics = run_cli(
+          ["-a", "--remove-source-files", "--protocol=#{protocol}", "-e", program,
+           "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert File.exists?(File.join(dest, "sub", "nested.txt"))
+        refute File.exists?(File.join(source, "hello.txt"))
+      end
+    end
+  end
+
   # A pull is the same rule with the remote end as the source: the peer removes
   # what the local receiver landed.
   def test_pull_removes_the_remote_sources_that_landed
