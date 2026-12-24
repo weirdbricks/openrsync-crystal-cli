@@ -79,13 +79,14 @@ class CLITest < Minitest::Test
     assert_includes diagnostics, "daemon mode is not supported"
   end
 
-  # `-i` is the receiving side's report and the peer has no way to send it
-  # back, so a push that asked for one would silently print nothing.
-  def test_itemize_on_a_push_is_refused
-    status, _, diagnostics = run_cli(%w[-i src/ one.org:/dest])
+  # The change flags a push's item lines come from travel from protocol 29, so
+  # a push that names a lower protocol and asks for lines is refused before
+  # anything is spawned.
+  def test_itemize_on_a_push_below_protocol_29_is_refused
+    status, _, diagnostics = run_cli(%w[-i --protocol=28 src/ one.org:/dest])
 
     assert_equal 1, status
-    assert_includes diagnostics, "itemizes the receiving side"
+    assert_includes diagnostics, "--protocol=28 cannot itemize a push"
   end
 
   def test_files_from_needs_exactly_one_source

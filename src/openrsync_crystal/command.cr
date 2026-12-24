@@ -292,6 +292,8 @@ module OpenRsyncCrystal
         nil
       },
       itemize: ->(command : Command, on : Bool, _value : String?) {
+        # A second `-i` is `-ii`: the unchanged names are itemized as well.
+        command.itemize_all = command.itemize?
         command.itemize = on
         nil
       },
@@ -542,6 +544,7 @@ module OpenRsyncCrystal
     property? stats : Bool = false
     property? progress : Bool = false
     property? itemize : Bool = false
+    property? itemize_all : Bool = false
 
     # `-h`/`--help` and `-V`/`--version`, which stop before any transfer.
     property? help : Bool = false
@@ -823,6 +826,7 @@ module OpenRsyncCrystal
         max_alloc: @max_alloc,
         max_alloc_arg: @max_alloc_arg,
         out_format: @out_format,
+        itemize_all: @itemize_all,
         log_file: @log_file,
         log_format: @log_format,
         force_delete: @flags[:force_delete],
@@ -927,6 +931,12 @@ module OpenRsyncCrystal
     # server started); here the version is known at parse time, so the caller
     # is answered before anything is spawned.
     private def settle_protocol : Nil
+      # An itemized line or a log line is made from the change flags a receiving
+      # peer sends with each request, which travel from protocol 29 (below it
+      # every attribute would print `?`). A caller that named no version gets 29,
+      # as `-m` does; one that named a lower version is refused by a push in
+      # Transfer, because a pull prints its own lines at any version.
+      settle_default(29) if item_lines?
       if compression?
         settle_floor(30, "cannot compress", "the negotiated method needs 30 or higher")
       end
@@ -954,6 +964,23 @@ module OpenRsyncCrystal
 
       settle_floor(30, "cannot carry #{attribute_switches}",
         "an attribute block is written with the byte-reduced form protocol 30 added")
+    end
+
+    # The version a caller gets when it named none and a switch needs at least
+    # *floor*. Nothing is refused here: see #settle_floor for the refusal.
+    private def settle_default(floor : Int32) : Nil
+      @protocol = floor if !@protocol_given && @protocol < floor
+    end
+
+    # Whether this run's report or log has item lines in it: `-i`, a log file, or
+    # an `--out-format` that names the change (`%i`).
+    def item_lines? : Bool
+      return true if itemize? || !log_file.nil?
+
+      format = out_format
+      return false unless format
+
+      Core::LogFile::Format.parse(format, "--out-format").has?('i')
     end
 
     # One switch's protocol floor: a caller that named no version gets the

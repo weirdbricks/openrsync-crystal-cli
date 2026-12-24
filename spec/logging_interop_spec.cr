@@ -1,9 +1,9 @@
 require "./spec_helper"
 
 # The logging switches against a real stock `rsync --server`: what a format
-# prints, what the log file holds, and the three refusals that keep a push from
-# asking for a report it could not show. The peer is stock rsync through the
-# same stand-in the other interop specs use.
+# prints and what the log file holds on a pull, and a format this port cannot
+# fill. A push's reports are in push_itemize_interop_spec.cr. The peer is stock
+# rsync through the same stand-in the other interop specs use.
 class LoggingInteropTest < Minitest::Test
   include CLIHelpers
   include TreeAssertions
@@ -49,47 +49,6 @@ class LoggingInteropTest < Minitest::Test
       assert_equal 1, status
       assert_empty output
       assert_includes diagnostics, "--out-format"
-      assert_empty Dir.children(dest)
-    end
-  end
-
-  # A push's reports are the remote receiver's, and the core has no channel for
-  # them at protocol 27, so asking for one is refused by name rather than
-  # silently printing nothing.
-  def test_a_push_refuses_the_itemized_report
-    with_trees do |source, dest, program|
-      status, _, diagnostics = run_cli(
-        ["-a", "-i", "-e", program, "#{source}/", "host:#{dest}"])
-
-      assert_equal 1, status
-      assert_includes diagnostics, "-i itemizes the receiving side"
-      assert_empty Dir.children(dest)
-    end
-  end
-
-  def test_a_push_refuses_the_out_format
-    with_trees do |source, dest, program|
-      status, _, diagnostics = run_cli(
-        ["-a", "--out-format=%i %n", "-e", program, "#{source}/", "host:#{dest}"])
-
-      assert_equal 1, status
-      assert_includes diagnostics, "--out-format"
-      assert_includes diagnostics, "cannot send back yet"
-      assert_empty Dir.children(dest)
-    end
-  end
-
-  def test_a_push_refuses_the_log_file
-    with_trees do |source, dest, program|
-      log = File.join(File.dirname(source), "push.log")
-
-      status, _, diagnostics = run_cli(
-        ["-a", "--log-file=#{log}", "-e", program, "#{source}/", "host:#{dest}"])
-
-      assert_equal 1, status
-      assert_includes diagnostics, "--log-file"
-      assert_includes diagnostics, "cannot be written here yet"
-      refute File.exists?(log)
       assert_empty Dir.children(dest)
     end
   end

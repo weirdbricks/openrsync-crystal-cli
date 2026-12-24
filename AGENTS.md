@@ -26,7 +26,7 @@ scope.
 - **Refuse, do not silently ignore.** An unimplemented rsync switch is an
   unknown-option error, not a no-op. `-z`, daemon forms (`rsync://`,
   `host::module`), both-ends-remote, mixed remote and local sources, and a push
-  with `-i` all have explicit refusals.
+  below protocol 29 with `-i` all have explicit refusals.
 - **No local-to-local.** The core is a client: both roles expect a real peer
   that reads the rule list and writes the closing stats, so two of our halves
   cannot talk to each other. Both ends local is refused by name.
@@ -124,9 +124,8 @@ Every refusal kept here was re-checked against the core and the transport after
 both grew the connection options. None was dropped: the three that had been
 waiting on the transport are carried above, and the rest still hold.
 
-- `-i`, `--out-format` and `--log-file` on a push stay refused: the wire now
-  *keeps* a peer's non-data frames (`Wire#peer_messages`), but no role reads
-  them, so a remote receiver's report still cannot be printed here.
+- `-i` on a push below protocol 29 stays refused by name: the change flags
+  travel from 29, so a lower protocol has no report to print (see below).
 - `--iconv` stays refused: the core still does not carry name conversion and
   never puts a charset on the peer's command line.
 - `--use-qsort` stays refused: rsync 3.5.0 answers "unknown option" (measured
@@ -173,11 +172,17 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
 - **`-h` is the usage.** openrsync's `-h` prints the usage and rsync's means
   human-readable; this command follows openrsync because it does not implement
   human-readable sizes.
-- **`-i` is refused on a push**, and so are `--out-format` and `--log-file`.
-  The itemized line is the receiving side's report, and no role here reads the
-  peer's non-data frames (the wire keeps them, bounded, but nothing prints
-  them), so a push would silently print nothing. A format this port cannot fill
-  is refused at parse time as well, where stock rsync drops the escape.
+- **A push's item lines come from the sender.** The receiving peer sends its
+  change flags after each request from protocol 29, and the core's sender turns
+  them into the line stock's client prints (`<f+++++++++`, `cd+++++++++`,
+  `hf`, `cL`, `*deleting`). `-i`, `--out-format` and `--log-file` take those
+  lines on a push, and `-ii` names the unchanged names too. Below protocol 29
+  the peer sends no change flags, and stock prints `?` placeholders for them;
+  this port refuses a push that asks for item lines and names a lower protocol,
+  by name, rather than print them. The default protocol is raised to 29 for item
+  lines, the same way `-m` raises it, so only an explicit `--protocol=27` or
+  `28` reaches the refusal. A format this port cannot fill is refused at parse
+  time as well, where stock rsync drops the escape.
 - **`--inc-recursive` below protocol 30 is refused, not dropped.** The `i`
   letter travels in the protocol-30 capability string, so a request made at 27
   can only be honoured by ignoring it. Stock rsync 3.5.0 ignores it silently
