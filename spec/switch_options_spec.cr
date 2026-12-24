@@ -58,4 +58,38 @@ class SwitchOptionsTest < Minitest::Test
     assert_equal 0, Command.parse(%w[-@ 0 src/ dest]).options.modify_window
     assert_nil Command.parse(%w[src/ dest]).options.modify_window
   end
+
+  # `--super` and `--fake-super` describe opposite receiving sides, so the pair
+  # is refused by name, whichever comes first.
+  def test_super_and_fake_super_are_refused_together
+    error = assert_raises(UsageError) { Command.parse(%w[--super --fake-super src/ dest]) }
+    assert_includes error.message.to_s, "opposite receiving sides"
+    refute Command.parse(%w[--super --no-super src/ dest]).options.super_user
+    assert Command.parse(%w[--no-super --super src/ dest]).options.super_user
+  end
+
+  # `--usermap` and `--groupmap` take one spec each, and `--chown` is the pair
+  # with `*` as the name, refused beside a map of the same kind.
+  def test_usermap_groupmap_and_chown
+    assert_equal "*:0", Command.parse(%w[--chown=0 src/ dest]).options.usermap
+    assert_nil Command.parse(%w[--chown=0 src/ dest]).options.groupmap
+    assert_equal "*:0", Command.parse(%w[--chown=:0 src/ dest]).options.groupmap
+    options = Command.parse(%w[--chown=0:1 src/ dest]).options
+    assert_equal "*:0", options.usermap
+    assert_equal "*:1", options.groupmap
+    assert_equal "0:1", Command.parse(%w[--usermap=0:1 src/ dest]).options.usermap.to_s
+    assert_nil Command.parse(%w[--chown= src/ dest]).options.usermap
+
+    error = assert_raises(UsageError) { Command.parse(%w[--usermap=0:0 --chown=0:0 src/ dest]) }
+    assert_includes error.message.to_s, "--chown conflicts with prior --usermap."
+
+    error = assert_raises(UsageError) { Command.parse(%w[--chown=0:0 --groupmap=0:0 src/ dest]) }
+    assert_includes error.message.to_s, "--groupmap conflicts with prior --chown."
+
+    error = assert_raises(UsageError) { Command.parse(%w[--usermap=0:0 --usermap=1:1 src/ dest]) }
+    assert_includes error.message.to_s, "You can only specify --usermap once."
+
+    error = assert_raises(UsageError) { Command.parse(%w[--chown=0:0 --chown=1:1 src/ dest]) }
+    assert_includes error.message.to_s, "user-affecting --chown once"
+  end
 end

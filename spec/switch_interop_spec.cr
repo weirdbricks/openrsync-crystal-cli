@@ -112,6 +112,20 @@ class SwitchInteropTest < Minitest::Test
     end
   end
 
+  # `--super` is written for a receiving peer, which then attempts the super-user
+  # work it would otherwise skip.
+  def test_super_reaches_a_receiving_peer
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--super", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes File.read(log), "--super"
+      end
+    end
+  end
+
   # `--modify-window` is one number both ends read, so the peer is told it.
   def test_modify_window_reaches_the_peer
     with_trees do |source, dest, program|
@@ -121,6 +135,31 @@ class SwitchInteropTest < Minitest::Test
 
         assert_equal 0, status, diagnostics
         assert_includes File.read(log), "--modify-window=2"
+      end
+    end
+  end
+
+  # `--usermap`, `--groupmap` and `--chown` are written for the receiving peer,
+  # and `--chown=U:G` is the two maps with `*` as the name.
+  def test_id_maps_reach_a_receiving_peer
+    uid = LibC.geteuid.to_s
+    gid = LibC.getegid.to_s
+    with_trees do |source, dest, program|
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--chown=#{uid}:#{gid}", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes File.read(log), "*:#{uid}"
+        assert_includes File.read(log), "*:#{gid}"
+      end
+
+      peer_argv do |log|
+        status, _, diagnostics = run_cli(
+          ["-a", "--usermap=#{uid}:#{uid}", "-e", program, "#{source}/", "host:#{dest}"])
+
+        assert_equal 0, status, diagnostics
+        assert_includes File.read(log), "--usermap=#{uid}:#{uid}"
       end
     end
   end

@@ -24,6 +24,7 @@ module OpenRsyncCrystal
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
       :partial_dir, :checksum_choice, :time_limit, :modify_window,
+      :usermap, :groupmap, :chown,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -40,7 +41,7 @@ module OpenRsyncCrystal
       :acls, :fake_super, :dirs, :prune_empty, :list_only,
       :fsync, :preallocate, :open_noatime,
       :ignore_missing_args, :delete_missing_args, :inplace, :human_readable,
-      :executability, :delay_updates, :mkpath,
+      :executability, :delay_updates, :mkpath, :super_user,
     }
 
     # rsync switches this port declines on purpose, with the reason. Each is a
@@ -222,7 +223,7 @@ module OpenRsyncCrystal
       "no-progress"         => {:progress, false},
       "no-s"                => {:secluded_args, false},
       "no-sparse"           => {:sparse, false},
-      "no-super"            => {:absent_off, false},
+      "no-super"            => {:super_user, false},
       "no-t"                => {:preserve_times, false},
       "no-timeout"          => {:absent_off, false},
       "no-v"                => {:verbose, false},
@@ -233,13 +234,17 @@ module OpenRsyncCrystal
       "append"              => {:append, true},
       "append-verify"       => {:append_verify, true},
       "atimes"              => {:atimes, true},
+      "chown"               => {:chown, true},
       "delay-updates"       => {:delay_updates, true},
       "executability"       => {:executability, true},
+      "groupmap"            => {:groupmap, true},
       "mkpath"              => {:mkpath, true},
       "modify-window"       => {:modify_window, true},
       "no-append"           => {:append, false},
       "no-delay-updates"    => {:delay_updates, false},
       "no-mkpath"           => {:mkpath, false},
+      "super"               => {:super_user, true},
+      "usermap"             => {:usermap, true},
       "no-J"                => {:omit_link_times, false},
       "no-O"                => {:omit_dir_times, false},
       "no-acls"             => {:acls, false},
@@ -626,6 +631,18 @@ module OpenRsyncCrystal
         command.modify_window = Command.level("--modify-window", value)
         nil
       },
+      usermap: ->(command : Command, _on : Bool, value : String?) {
+        command.id_map(:usermap, value)
+        nil
+      },
+      groupmap: ->(command : Command, _on : Bool, value : String?) {
+        command.id_map(:groupmap, value)
+        nil
+      },
+      chown: ->(command : Command, _on : Bool, value : String?) {
+        command.chown(value)
+        nil
+      },
     }
 
     # What the transfer will do, built once every word is read.
@@ -992,6 +1009,9 @@ module OpenRsyncCrystal
         fuzzy: @fuzzy_count,
         mkpath: @flags[:mkpath],
         modify_window: @modify_window,
+        super_user: @flags[:super_user],
+        usermap: @usermap,
+        groupmap: @groupmap,
         files_from: !@files_from.nil?,
         # Only a list the *far end* opens is named in the record: a list this
         # side read is already in hand, and naming its file would put
@@ -1048,6 +1068,12 @@ module OpenRsyncCrystal
           "time for it, which this port does not do (use -U alone)")
       end
 
+      if @flags[:super_user] && @flags[:fake_super]
+        raise UsageError.new(
+          "--super and --fake-super describe opposite receiving sides: one applies " \
+          "privileged metadata, the other keeps it in attributes")
+      end
+
       settle_core_refusals
       settle_protocol
       settle_inc_recurse
@@ -1065,6 +1091,43 @@ module OpenRsyncCrystal
       @options.validate_id_maps!
     rescue ex : Core::Error
       raise UsageError.new(ex.message.to_s)
+    end
+
+    # `--usermap` and `--groupmap` take one spec each, and a `--chown` beside the
+    # same kind of map is refused by name, in either order (measured on stock).
+    def id_map(kind : Symbol, value : String?) : Nil
+      if kind == :usermap
+        raise UsageError.new("--usermap conflicts with prior --chown.") if @chown_user
+        raise UsageError.new("You can only specify --usermap once.") unless @usermap.nil?
+
+        @usermap = value.to_s
+      else
+        raise UsageError.new("--groupmap conflicts with prior --chown.") if @chown_group
+        raise UsageError.new("You can only specify --groupmap once.") unless @groupmap.nil?
+
+        @groupmap = value.to_s
+      end
+    end
+
+    # `--chown=USER:GROUP` is `--usermap=*:USER` and `--groupmap=*:GROUP`, and
+    # either part may be left out (`--chown=USER` names no group); a part that is
+    # empty names nothing (measured on stock).
+    def chown(value : String?) : Nil
+      user, _, group = value.to_s.partition(':')
+      unless user.empty?
+        raise UsageError.new("--chown conflicts with prior --usermap.") if @usermap && !@chown_user
+        raise UsageError.new("You can only specify a user-affecting --chown once.") if @chown_user
+
+        @chown_user = true
+        @usermap = "*:#{user}"
+      end
+      return if group.empty?
+
+      raise UsageError.new("--chown conflicts with prior --groupmap.") if @groupmap && !@chown_group
+      raise UsageError.new("You can only specify a group-affecting --chown once.") if @chown_group
+
+      @chown_group = true
+      @groupmap = "*:#{group}"
     end
 
     # A `--backup-dir` that names the destination's own directory is rsync's
