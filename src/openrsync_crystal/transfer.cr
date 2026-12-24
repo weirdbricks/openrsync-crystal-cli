@@ -21,6 +21,10 @@ module OpenRsyncCrystal
     # Status rsync gives a run that was stopped by a signal (`RERR_SIGNAL`).
     EXIT_SIGNAL = Core::Server::EXIT_SIGNAL
 
+    # Status rsync gives a run whose peer stopped answering for `--timeout`
+    # seconds (`RERR_TIMEOUT`).
+    EXIT_TIMEOUT = 30
+
     # The signals that stop a run the way stock's do: the run ends, keeps or
     # removes its partial file as the core does for a closed connection, and
     # exits EXIT_SIGNAL.
@@ -29,6 +33,9 @@ module OpenRsyncCrystal
     # Stops the role of the transfer in progress, or nil while the connection is
     # still being set up. Set by the role's block, once it exists.
     @stop : Proc(Nil)? = nil
+
+    # The role's name as stock prints it in its timeout line, set by #run.
+    @role = "[Receiver]"
 
     # Whether a stop signal arrived during the transfer.
     @interrupted : Bool
@@ -56,6 +63,7 @@ module OpenRsyncCrystal
       sink_path = sink_end.try(&.path) || "."
 
       started = Time.instant
+      @role = mode == :sender ? "[sender]" : "[Receiver]"
       status =
         if source_ends.empty?
           # Every named source was missing and `--ignore-missing-args` asked for
@@ -225,10 +233,11 @@ module OpenRsyncCrystal
         host: host, ssh: @command.ssh, sink: sink,
         verbose: @command.verbose, stderr_sink: @diagnostics,
         protocol: @command.protocol, inc_recurse: @command.inc_recurse?,
-        protect_args: @command.protect_args?,
+        protect_args: @command.protect_args?, timeout: handshake_timeout,
         on_transport: ->(transport : OpenRsyncCrystalSsh::Transport) {
           stop_connect(transport)
         }) do |session|
+        arm_timeout(session)
         sender = Core::Sender.new(session, options, source_ends.map(&.path),
           @command.rules, names)
         sender.diagnostics = @diagnostics
@@ -256,10 +265,11 @@ module OpenRsyncCrystal
         host: host, ssh: @command.ssh, sources: remote_sources,
         verbose: @command.verbose, stderr_sink: @diagnostics,
         protocol: @command.protocol, inc_recurse: @command.inc_recurse?,
-        protect_args: @command.protect_args?,
+        protect_args: @command.protect_args?, timeout: handshake_timeout,
         on_transport: ->(transport : OpenRsyncCrystalSsh::Transport) {
           stop_connect(transport)
         }) do |session|
+        arm_timeout(session)
         receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
         receiver.diagnostics = @diagnostics
         receiver.itemize_io = @output if @command.itemize? || @command.out_format
@@ -300,6 +310,10 @@ module OpenRsyncCrystal
       begin
         status = yield
       rescue error : Exception
+        # A peer that stopped answering for `--timeout` seconds ends the run
+        # the way stock's does, with its own line and status.
+        return report_timeout if timed_out?(error) && !@interrupted
+
         # Whatever the stop made the connection raise is the stop's, not a
         # failure of its own.
         raise error unless @interrupted
@@ -321,6 +335,44 @@ module OpenRsyncCrystal
     # this stop with the role's own.
     private def stop_connect(transport : OpenRsyncCrystalSsh::Transport) : Nil
       @stop = -> { transport.terminate }
+    end
+
+    # Whether a read of the peer's stream gave up on its deadline. The wire
+    # raises the timeout bare, or wrapped in a stream error that keeps it as its
+    # cause, depending on which read it was.
+    private def timed_out?(error : Exception) : Bool
+      return true if error.is_a?(IO::TimeoutError)
+
+      error.is_a?(Core::StreamError) && error.cause.is_a?(IO::TimeoutError)
+    end
+
+    # The two lines stock prints when `--timeout` expires: the role's own, and
+    # the closing one with the status it exits with.
+    private def report_timeout : Int32
+      seconds = @command.options.timeout
+      @diagnostics.puts "#{CLI::PROGRAM}: #{@role} io timeout after #{seconds} " \
+                        "seconds -- exiting"
+      @diagnostics.puts "#{CLI::PROGRAM} error: timeout in data send/receive " \
+                        "(code #{EXIT_TIMEOUT})"
+      EXIT_TIMEOUT
+    rescue IO::Error
+      # A closed diagnostic stream does not change the status.
+      EXIT_TIMEOUT
+    end
+
+    # The bound on the handshake and the teardown. Stock's I/O timeout covers
+    # the opening exchange too, so `--timeout` takes that bound when it is named;
+    # without it the transport keeps its own.
+    private def handshake_timeout : Time::Span
+      seconds = @command.options.timeout
+      seconds.positive? ? seconds.seconds : OpenRsyncCrystalSsh::Transport::DEFAULT_TIMEOUT
+    end
+
+    # The deadline `--timeout` asks for, applied to the peer's stream once the
+    # session exists; the handshake keeps its own bound until then.
+    private def arm_timeout(session : Core::Session) : Nil
+      seconds = @command.options.timeout
+      session.wire.timeout = seconds.positive? ? seconds.seconds : nil
     end
 
     private def interrupt : Nil

@@ -24,7 +24,7 @@ module OpenRsyncCrystal
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
       :partial_dir, :checksum_choice, :time_limit, :modify_window, :info,
-      :usermap, :groupmap, :chown,
+      :usermap, :groupmap, :chown, :timeout,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -233,7 +233,7 @@ module OpenRsyncCrystal
       "no-sparse"           => {:sparse, false},
       "no-super"            => {:super_user, false},
       "no-t"                => {:preserve_times, false},
-      "no-timeout"          => {:absent_off, false},
+      "no-timeout"          => {:timeout, false},
       "no-v"                => {:verbose, false},
       "no-verbose"          => {:verbose, false},
       "no-write-devices"    => {:absent_off, false},
@@ -315,6 +315,7 @@ module OpenRsyncCrystal
       "suffix"              => {:suffix, true},
       "temp-dir"            => {:temp_dir, true},
       "time-limit"          => {:time_limit, true},
+      "timeout"             => {:timeout, true},
       "times"               => {:preserve_times, true},
       "update"              => {:update, true},
       "verbose"             => {:verbose, true},
@@ -607,6 +608,14 @@ module OpenRsyncCrystal
         end
         nil
       },
+      # `--timeout` is the I/O deadline on the peer's reads of this side, and 0
+      # (`--no-timeout`) is none.
+      timeout: ->(command : Command, on : Bool, value : String?) {
+        seconds = on ? Command.count("--timeout", value) : 0_i64
+        raise UsageError.new("--timeout=#{value} is too large") if seconds > Int32::MAX
+        command.timeout = seconds.to_i32
+        nil
+      },
       # Negations of switches this port does not have (or declines), which stock
       # accepts. Off is what this port does already, so there is nothing to set.
       absent_off: ->(_command : Command, _on : Bool, _value : String?) { nil },
@@ -758,6 +767,10 @@ module OpenRsyncCrystal
     property partial_dir : String? = nil
     property backup_suffix : String? = nil
     property connect_timeout : Int32? = nil
+
+    # `--timeout=N` in seconds, or 0 for none: the I/O deadline this side applies
+    # to the peer's stream, and the one the peer is told on its command line.
+    property timeout : Int32 = 0
 
     # The protocol this side announces when no `--protocol` is named: the one
     # stock rsync 3.5.0 announces, so a default run puts the same command line
@@ -1080,6 +1093,7 @@ module OpenRsyncCrystal
         acls: @flags[:acls],
         fake_super: @flags[:fake_super],
         remove_source_files: @flags[:remove_source_files] ? 1 : 0,
+        timeout: @timeout,
       )
 
       # The one combination of the attribute switches that cannot mean

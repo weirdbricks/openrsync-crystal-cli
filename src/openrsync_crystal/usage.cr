@@ -27,7 +27,7 @@ module OpenRsyncCrystal
       \t[--compress, -z] [--compress-choice=method] [--compress-level=num]
       \t[--skip-compress=list]
       \t[--compare-dest=dir] [--copy-dest=dir] [--link-dest=dir]
-      \t[--contimeout=seconds]
+      \t[--contimeout=seconds] [--timeout=seconds]
       \t[--copy-dirlinks, -k]
       \t[--copy-links, -L]
       \t[--copy-unsafe-links]

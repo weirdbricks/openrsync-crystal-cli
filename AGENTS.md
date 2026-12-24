@@ -272,7 +272,7 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   it as one more source (measured).
 - **Negations are accepted for switches this port lacks, as "off".** The
   `--no-` forms stock accepts for a switch this port does not have
-  (`--no-timeout`, `--no-write-devices`, `--no-msgs2stderr`, `--no-N`, and
+  (`--no-write-devices`, `--no-msgs2stderr`, `--no-N`, and
   `--no-iconv` although the switch is declined) change nothing, because off is
   what this port does already. Stock sends `--no-msgs2stderr` to its peer; this
   port does not, which the peer does not act on by default. `--time-limit` is a
@@ -296,6 +296,19 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   modern spelling), keeps the directories, removes nothing under `-n`, and
   keeps a source it could not read, with status 23. `--remove-sent-files` is
   not offered.
+- **`--timeout=N` is stock's I/O deadline on both ends.** The peer's command
+  line carries `--timeout=N` (a nonzero value only, as stock sends it), and this
+  side's reads of the peer wait N seconds, the handshake included. A stalled
+  peer ends the run at N with stock's two lines and status 30. Measured against
+  stock 3.5.0 with a stand-in that never answers (N = 2, both directions). A
+  client keeps a stock peer alive through its own quiet phase, as stock's client
+  does: when a pull's basis checksum scan (`BlkSet.build_file`) has written
+  nothing for half the deadline, an empty data frame is sent (stock's frame,
+  `00 00 00 07` at protocol 32, measured on its client's wire). With `--timeout=1`
+  and a 300 MB basis, the pull fails at the stock sender without the frame and
+  passes with it. Below protocol 30 writes are raw, so no frame is sent there.
+  The push side's own quiet stretches are not given a keep-alive: its delta scan
+  writes its tokens as it goes.
 - **`-y` needs protocol 29 and `-U` needs 28, refused before a peer is spawned.**
   Stock fails in the handshake (exit 2) or mid-list (exit 22) at a lower named
   protocol; this port answers with exit 1 first, as it does for `-X`.
