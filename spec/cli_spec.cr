@@ -95,6 +95,16 @@ class CLITest < Minitest::Test
     assert_includes diagnostics, "needs exactly one source"
   end
 
+  # A list this side opens is read before anything is spawned, so a missing one
+  # is the command's failure: a message and rsync's exit 1, not a backtrace.
+  def test_a_missing_files_from_list_is_a_message
+    status, _, diagnostics = run_cli(%w[--files-from=no-such-list src/ host:dest])
+
+    assert_equal 1, status
+    assert_includes diagnostics, "openrsync-crystal-cli: "
+    assert_includes diagnostics, "no-such-list"
+  end
+
   # The ssh record validates its own words, and a bad one is still the
   # caller's command line rather than a failed transfer.
   def test_a_bad_ssh_word_is_a_syntax_error

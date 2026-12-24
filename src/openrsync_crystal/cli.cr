@@ -49,6 +49,12 @@ module OpenRsyncCrystal
     rescue ex : Core::Error
       complain(diagnostics, ex.message)
       EXIT_PROTOCOL
+    rescue ex : IO::Error
+      # A local file the transfer opens, such as a `--files-from` list, that is
+      # missing or unreadable (`File::Error` is one of these). Nothing was
+      # spawned that could answer for it, so it is this side's failure.
+      diagnostics.puts "#{PROGRAM}: #{ex.message}"
+      EXIT_SYNTAX
     end
 
     private def help(output : IO) : Int32
