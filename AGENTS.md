@@ -302,6 +302,11 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
 - **`-M`/`--remote-option` goes on the peer's command line as given.** Each word
   is shell-quoted as one word, and nothing in this port reads it, so a word the
   peer refuses (`--foo`) fails the run as it does under stock.
+- **`--munge-links` is the receiving side's, as stock's is.** A pull writes each
+  symlink target with `/rsyncd-munged/` in front (measured: `ok -> t` lands as
+  `/rsyncd-munged/t`). A push changes nothing, since stock never sends the option
+  to the peer. The `--safe-links` check runs on the peer's own target, before the
+  prefix.
 - **`-y` needs protocol 29 and `-U` needs 28, refused before a peer is spawned.**
   Stock fails in the handshake (exit 2) or mid-list (exit 22) at a lower named
   protocol; this port answers with exit 1 first, as it does for `-X`.

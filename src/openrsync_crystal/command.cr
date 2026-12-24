@@ -39,7 +39,7 @@ module OpenRsyncCrystal
       :copy_unsafe_links, :keep_dirlinks, :ignore_existing,
       :ignore_non_existing, :ignore_errors, :force_delete, :del_excl,
       :partial, :backup, :bit8, :from0, :omit_dir_times, :omit_link_times,
-      :acls, :fake_super, :dirs, :prune_empty, :list_only,
+      :acls, :fake_super, :dirs, :prune_empty, :list_only, :munge_links,
       :fsync, :preallocate, :open_noatime,
       :ignore_missing_args, :delete_missing_args, :inplace, :human_readable,
       :executability, :delay_updates, :mkpath, :super_user,
@@ -166,6 +166,7 @@ module OpenRsyncCrystal
       "exclude-from"        => {:exclude_from, true},
       "existing"            => {:ignore_non_existing, true},
       "fake-super"          => {:fake_super, true},
+      "munge-links"         => {:munge_links, true},
       "files-from"          => {:files_from, true},
       "filter"              => {:filter, true},
       "force"               => {:force_delete, true},
@@ -1133,6 +1134,7 @@ module OpenRsyncCrystal
         copy_all_xattrs: @xattrs_count > 1,
         acls: @flags[:acls],
         fake_super: @flags[:fake_super],
+        munge_links: @flags[:munge_links],
         chmod: @chmod_spec,
       )
 

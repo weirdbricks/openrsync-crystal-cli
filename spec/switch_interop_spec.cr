@@ -103,6 +103,27 @@ class SwitchInteropTest < Minitest::Test
     end
   end
 
+  # `--munge-links` is the receiving side's: a pull writes every link target
+  # with `/rsyncd-munged/` in front, as stock does, and a push changes nothing
+  # because the peer is never told about the option.
+  def test_munge_links_prefixes_the_targets_a_pull_writes
+    with_trees do |source, dest, program|
+      status, _, diagnostics = run_cli(
+        ["-a", "--munge-links", "-e", program, "host:#{source}/", dest])
+
+      assert_equal 0, status, diagnostics
+      assert_equal "/rsyncd-munged/hello.txt", File.readlink(File.join(dest, "hello.link"))
+    end
+
+    with_trees do |source, dest, program|
+      status, _, diagnostics = run_cli(
+        ["-a", "--munge-links", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert_equal "hello.txt", File.readlink(File.join(dest, "hello.link"))
+    end
+  end
+
   # `-U` is carried by the file list in both directions, so the peer is told
   # about it whichever way the transfer runs.
   def test_atimes_travel_in_both_directions
