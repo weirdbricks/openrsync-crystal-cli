@@ -16,7 +16,7 @@ class NegationOptionsTest < Minitest::Test
       --no-contimeout --no-msgs2stderr --no-iconv --no-write-devices --no-super
       --no-bwlimit --i-r --i-d --implied-dirs --old-dirs --old-d
       --omit-dir-times --omit-link-times --zc=zlib --zl=3 --log-format=%n
-      --time-limit=0].each do |word|
+    ].each do |word|
       command = Command.parse([word, "src/", "dest"])
       assert command, "#{word} should parse"
     end
@@ -89,11 +89,11 @@ class NegationOptionsTest < Minitest::Test
     assert_equal 3, Command.parse(%w[--zl=3 src/ dest]).options.compress_level
   end
 
-  # `--time-limit` is a deadline this port cannot keep, so only 0 (no limit)
-  # passes; any other value is refused by name rather than ignored.
-  def test_time_limit_is_refused_unless_it_is_no_limit
-    error = assert_raises(UsageError) { Command.parse(%w[--time-limit=5 src/ dest]) }
-    assert_includes error.message.to_s, "--time-limit=5 is not honoured"
-    Command.parse(%w[--time-limit=0 src/ dest])
+  # `--time-limit` is a deadline in whole minutes, the same one `--stop-after`
+  # names, and it is kept (see the switch spec); a value of zero is refused.
+  def test_time_limit_is_a_minutes_deadline
+    assert_equal 5, Command.parse(%w[--time-limit=5 src/ dest]).stop_after
+    error = assert_raises(UsageError) { Command.parse(%w[--time-limit=0 src/ dest]) }
+    assert_includes error.message.to_s, "invalid --stop-after value: 0"
   end
 end

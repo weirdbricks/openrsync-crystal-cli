@@ -21,6 +21,10 @@ module OpenRsyncCrystal
     # Status rsync gives a run that was stopped by a signal (`RERR_SIGNAL`).
     EXIT_SIGNAL = Core::Server::EXIT_SIGNAL
 
+    # Status rsync gives a run that reached `--stop-after` or `--stop-at`: stock
+    # calls it a timeout, `RERR_TIMEOUT`, and the run ends the way a signal ends it.
+    EXIT_DEADLINE = 30
+
     # The signals that stop a run the way stock's do: the run ends, keeps or
     # removes its partial file as the core does for a closed connection, and
     # exits EXIT_SIGNAL.
@@ -33,12 +37,19 @@ module OpenRsyncCrystal
     # Whether a stop signal arrived during the transfer.
     @interrupted : Bool
 
+    # The moment the run must stop by, from `--stop-after` or `--stop-at`, and
+    # whether it was reached. `@finished` ends the timer once the run is over.
+    @deadline : Time? = nil
+    @deadline_hit = false
+    @finished = false
+
     def initialize(@command : Command, @output : IO = STDOUT, @diagnostics : IO = STDERR)
       @stats = Core::TransferStats.new
       @errors = 0_i64
       @vanished = false
       @delete_limit = false
       @interrupted = false
+      @deadline = @command.deadline
     end
 
     def run : Int32
@@ -291,6 +302,7 @@ module OpenRsyncCrystal
     # the run is given up there. A second signal does not wait for the peer.
     private def interruptible(& : -> Int32) : Int32
       STOP_SIGNALS.each { |signal| signal.trap { interrupt } }
+      watch_deadline
       begin
         status = yield
       rescue error : Exception
@@ -298,14 +310,51 @@ module OpenRsyncCrystal
         # failure of its own.
         raise error unless @interrupted
 
-        status = EXIT_SIGNAL
+        status = stopped_status
       end
       return status unless @interrupted
 
-      report_closing(EXIT_SIGNAL)
-      EXIT_SIGNAL
+      report_closing(stopped_status)
+      stopped_status
     ensure
+      @finished = true
       STOP_SIGNALS.each(&.reset)
+    end
+
+    # The status a stopped run ends with: the deadline's when it was the deadline
+    # that stopped it, the signal's otherwise.
+    private def stopped_status : Int32
+      @deadline_hit ? EXIT_DEADLINE : EXIT_SIGNAL
+    end
+
+    # Starts the timer for `--stop-after` or `--stop-at`, if either named a
+    # moment. When it comes, the run is stopped the way a signal stops it, after
+    # stock's line saying so.
+    private def watch_deadline : Nil
+      limit = @deadline
+      return unless limit
+
+      spawn do
+        wait = limit - Time.local
+        sleep(wait) if wait > Time::Span.zero
+        deadline_reached unless @finished
+      end
+    end
+
+    private def deadline_reached : Nil
+      return if @interrupted
+
+      @interrupted = true
+      @deadline_hit = true
+      @diagnostics.puts "stopping at requested limit"
+      if stop = @stop
+        stop.call
+      else
+        report_closing(EXIT_DEADLINE)
+        exit EXIT_DEADLINE
+      end
+    rescue IO::Error
+      # A closed diagnostic stream does not change the status.
     end
 
     private def interrupt : Nil
@@ -344,6 +393,9 @@ module OpenRsyncCrystal
       when EXIT_SIGNAL
         @diagnostics.puts "#{CLI::PROGRAM} error: received SIGINT, SIGTERM, or " \
                           "SIGHUP (code #{status})"
+      when EXIT_DEADLINE
+        @diagnostics.puts "#{CLI::PROGRAM} error: timeout in data send/receive " \
+                          "(code #{status})"
       end
     rescue IO::Error
       # A closed diagnostic stream does not change the status.

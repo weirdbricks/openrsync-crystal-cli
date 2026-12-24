@@ -274,9 +274,14 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   (`--no-timeout`, `--no-write-devices`, `--no-msgs2stderr`, `--no-N`, and
   `--no-iconv` although the switch is declined) change nothing, because off is
   what this port does already. Stock sends `--no-msgs2stderr` to its peer; this
-  port does not, which the peer does not act on by default. `--time-limit` is a
-  transfer deadline this port cannot keep, so only `--time-limit=0` (no limit)
-  is accepted and any other value is refused by name.
+  port does not, which the peer does not act on by default.
+- **`--stop-after`, `--time-limit` and `--stop-at` are kept.** The first two are
+  the same deadline in whole minutes, read as stock reads them (the integer
+  part, so `1.5` is one minute, and a value under one minute is refused, `0`
+  included). `--stop-at` is local time and must be in the future. When the
+  deadline comes the run stops the way a signal stops it, prints stock's
+  `stopping at requested limit`, and exits 30. The port reads `--stop-at` in the
+  one form stock's sscanf takes in the usual case; looser spellings are refused.
 - **Switches this port refuses by name, though stock takes them.**
   `--remove-source-files` needs the session's `generator_messages`, and the
   ssh transport does not pass it; `--write-batch`, `--only-write-batch` and

@@ -39,6 +39,24 @@ class SwitchInteropTest < Minitest::Test
     end
   end
 
+  # Stock reads the minutes from the front of the value and refuses a value
+  # under one minute, under the `--stop-after` name for both spellings. A time
+  # in the past is refused, and a time that is not in the form is refused.
+  def test_stop_after_and_stop_at_are_parsed_as_stock_parses_them
+    assert_equal 5, Command.parse(["--time-limit=5", "src/", "dest"]).stop_after
+    assert_equal 1, Command.parse(["--stop-after=1.5", "src/", "dest"]).stop_after
+    %w[--stop-after=0 --time-limit=0 --stop-after=-3 --stop-after=abc].each do |word|
+      error = assert_raises(UsageError) { Command.parse([word, "src/", "dest"]) }
+      assert_includes error.message.to_s, "invalid --stop-after value"
+    end
+    error = assert_raises(UsageError) do
+      Command.parse(["--stop-at=2000-01-01T00:00", "src/", "dest"])
+    end
+    assert_includes error.message.to_s, "--stop-at time is not in the future"
+    error = assert_raises(UsageError) { Command.parse(["--stop-at=bogus", "src/", "dest"]) }
+    assert_includes error.message.to_s, "invalid --stop-at format"
+  end
+
   # Stock reads a 32-bit number with an optional sign or leading spaces and
   # refuses anything else (measured: `5x`, `abc` and `99999999999` exit 1).
   def test_checksum_seed_must_be_a_32_bit_number
@@ -62,6 +80,26 @@ class SwitchInteropTest < Minitest::Test
         assert_same_tree source, dest
         assert_match(/ --debug=NONE --info=NONE /, File.read(log))
       end
+    end
+  end
+
+  # A deadline that comes while the transfer runs stops it the way stock does:
+  # stock's line, the timeout status (30), and a partial transfer. The
+  # `--stop-after` minutes are the same deadline; a sub-minute one is set on the
+  # command directly so the spec does not wait a minute.
+  def test_a_deadline_stops_a_transfer_that_is_running
+    with_trees do |source, dest, program|
+      command = Command.parse(["-a", "--bwlimit=1", "-e", program,
+                               "#{source}/", "host:#{dest}"])
+      command.stop_at = Time.local + 300.milliseconds
+      output = IO::Memory.new
+      diagnostics = IO::Memory.new
+
+      status = OpenRsyncCrystal::Transfer.new(command, output, diagnostics).run
+
+      assert_equal 30, status, diagnostics.to_s
+      assert_includes diagnostics.to_s, "stopping at requested limit"
+      assert_includes diagnostics.to_s, "timeout in data send/receive (code 30)"
     end
   end
 

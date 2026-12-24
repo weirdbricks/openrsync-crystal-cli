@@ -23,7 +23,8 @@ module OpenRsyncCrystal
       :bwlimit, :rsync_path, :backup_dir, :suffix, :contimeout, :compare_dest,
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
-      :partial_dir, :checksum_choice, :checksum_seed, :time_limit, :modify_window, :info,
+      :partial_dir, :checksum_choice, :checksum_seed, :stop_after, :stop_at,
+      :modify_window, :info,
       :usermap, :groupmap, :chown, :chmod, :remote_option,
     }
 
@@ -319,7 +320,9 @@ module OpenRsyncCrystal
       "stats"               => {:stats, true},
       "suffix"              => {:suffix, true},
       "temp-dir"            => {:temp_dir, true},
-      "time-limit"          => {:time_limit, true},
+      "time-limit"          => {:stop_after, true},
+      "stop-after"          => {:stop_after, true},
+      "stop-at"             => {:stop_at, true},
       "times"               => {:preserve_times, true},
       "update"              => {:update, true},
       "verbose"             => {:verbose, true},
@@ -614,14 +617,15 @@ module OpenRsyncCrystal
         command.connect_timeout = on ? Command.count("--contimeout", value).to_i32 : nil
         nil
       },
-      # `--time-limit` is a deadline on the whole run, which this port has no way
-      # to keep; only `0`, which stock reads as no limit, is accepted.
-      time_limit: ->(_command : Command, _on : Bool, value : String?) {
-        seconds = Command.count("--time-limit", value)
-        unless seconds.zero?
-          raise UsageError.new("--time-limit=#{value} is not honoured: this port " \
-                               "has no transfer deadline (only 0, no limit, is accepted)")
-        end
+      # `--stop-after=MINS` and `--time-limit=MINS` are the same deadline, which
+      # the transfer keeps (see `Command#deadline`).
+      stop_after: ->(command : Command, _on : Bool, value : String?) {
+        command.stop_after = Command.minutes(value)
+        nil
+      },
+      # `--stop-at=y-m-dTh:m` is an absolute deadline in local time.
+      stop_at: ->(command : Command, _on : Bool, value : String?) {
+        command.stop_at = Command.stop_at(value)
         nil
       },
       # Negations of switches this port does not have (or declines), which stock
@@ -835,6 +839,22 @@ module OpenRsyncCrystal
     # The digest `--checksum-choice`/`--cc` named, if any. `nil` means the two
     # ends trade name lists; a name means both skip them and use it.
     property checksum_choice : Core::Checksum::Algorithm? = nil
+
+    # The whole-minute limit `--stop-after` or `--time-limit` named, or nil.
+    property stop_after : Int64? = nil
+
+    # The absolute deadline `--stop-at` named, or nil.
+    property stop_at : Time? = nil
+
+    # The moment the run must stop, from whichever deadline is named (the earlier
+    # one when both are), counted from now: the transfer calls this as it starts.
+    def deadline : Time?
+      after = @stop_after.try { |minutes| Time.local + minutes.minutes }
+      return @stop_at unless after
+      return after unless stop = @stop_at
+
+      after < stop ? after : stop
+    end
 
     # The seed `--checksum-seed` named, or nil for none.
     property checksum_seed : Int32? = nil
@@ -1558,6 +1578,39 @@ module OpenRsyncCrystal
       Core::SizeArg.parse_max_alloc(value.to_s)
     rescue ex : Core::Error
       raise UsageError.new(ex.message.to_s)
+    end
+
+    # `--stop-after` and `--time-limit` take a number of whole minutes. Stock
+    # reads the front of the value the way `atoi` does, so `1.5` and `5x` are
+    # one and five minutes, and anything under one minute is refused under the
+    # `--stop-after` name for both (measured: `0`, `0.5`, `-3`, `abc` and
+    # `--time-limit=0` all exit 1).
+    def self.minutes(value : String?) : Int64
+      text = value.to_s
+      number = text.lstrip.match(/\A[+-]?\d+/).try(&.[0].to_i64?)
+      if number.nil? || number < 1
+        raise UsageError.new("invalid --stop-after value: #{text}")
+      end
+
+      number
+    end
+
+    # `--stop-at=y-m-dTh:m`, read as stock reads it: in local time, and it must
+    # still be ahead of now (measured: a past time is refused with exit 1).
+    def self.stop_at(value : String?) : Time
+      text = value.to_s
+      match = text.match(/\A(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2})\z/)
+      raise UsageError.new("invalid --stop-at format: #{text}") unless match
+
+      parts = match.captures.map(&.to_s.to_i)
+      moment = begin
+        Time.local(parts[0], parts[1], parts[2], parts[3], parts[4])
+      rescue ArgumentError
+        raise UsageError.new("invalid --stop-at format: #{text}")
+      end
+      raise UsageError.new("--stop-at time is not in the future: #{text}") unless moment > Time.local
+
+      moment
     end
 
     # `--checksum-seed` takes any 32-bit number, a negative one or one with a
