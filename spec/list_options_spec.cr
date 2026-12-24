@@ -25,6 +25,28 @@ class ListOptionsTest < Minitest::Test
   # `-r` wins over `-d` in the core ("--recursive takes precedence"), and the
   # builder is what drops the weaker request from the peer's command line, so
   # the parser keeps both flags as they were given.
+  # `--files-from` makes the list the thing that is walked: names keep their
+  # place (`--relative`), a listed directory is an entry (`--dirs`), and `-a`'s
+  # recursion does not apply. An explicit `-r`, `--no-R` or `--no-dirs` still
+  # wins, whichever side of `--files-from` it is on (measured against stock).
+  def test_files_from_implies_relative_and_dirs_but_not_recursion
+    options = Command.parse(%w[--files-from=list -a src/ dest]).options
+
+    assert options.relative
+    assert options.dirs
+    refute options.recursive
+  end
+
+  def test_an_explicit_switch_beats_what_files_from_implies
+    recursive = Command.parse(%w[--files-from=list -a -r src/ dest]).options
+    flat = Command.parse(%w[-r --no-R --files-from=list src/ dest]).options
+    unlisted = Command.parse(%w[--no-dirs --files-from=list src/ dest]).options
+
+    assert recursive.recursive
+    refute flat.relative
+    refute unlisted.dirs
+  end
+
   def test_recursion_and_dirs_are_kept_apart
     options = Command.parse(%w[-a -d src/ dest]).options
 

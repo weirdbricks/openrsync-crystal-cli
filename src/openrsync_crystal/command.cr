@@ -552,6 +552,11 @@ module OpenRsyncCrystal
     # The plain switches, by the options record's own field names.
     getter flags : Hash(Symbol, Bool) = Hash(Symbol, Bool).new(false)
 
+    # The plain switches a caller named by hand, as opposed to the ones `-a`
+    # turns on. `--files-from` changes what three of them mean unless the
+    # caller named them (`settle_list_switches`).
+    @named : Set(Symbol) = Set(Symbol).new
+
     # The values that are not plain switches, kept until `finish` builds the
     # record out of all of them.
     property delete_mode : Core::DeleteMode = Core::DeleteMode::None
@@ -759,6 +764,7 @@ module OpenRsyncCrystal
     private def apply(key : Symbol, value : String?, on : Bool) : Nil
       if FLAG_KEYS.includes?(key)
         @flags[key] = on
+        @named << key
         return
       end
 
@@ -774,6 +780,7 @@ module OpenRsyncCrystal
     private def finish : Nil
       settle_backup_dir
       settle_inplace
+      settle_list_switches
 
       @options = Core::Options.new(
         rsync_path: @remote_program,
@@ -896,6 +903,21 @@ module OpenRsyncCrystal
 
       @backup_dir = nil
       @flags[:backup] = true
+    end
+
+    # `--files-from` makes the list the thing that is walked: names are taken
+    # relative to the source (`-R`), a listed directory is an entry rather than
+    # a tree (`-d`), and `-a`'s recursion does not apply. Each of the three
+    # gives way to the same switch named by hand, as stock rsync's own parser
+    # settles them: `-r` (or `--recursive`) still walks a listed directory,
+    # `--no-R` still flattens the names and `--no-dirs` still skips the entry.
+    # The order of the switches on the command line does not matter (measured).
+    private def settle_list_switches : Nil
+      return if @files_from.nil?
+
+      @flags[:relative] = true unless @named.includes?(:relative)
+      @flags[:dirs] = true unless @named.includes?(:dirs)
+      @flags[:recursive] = false unless @named.includes?(:recursive)
     end
 
     # `--inplace` writes into the destination itself, so a `--partial-dir` — a

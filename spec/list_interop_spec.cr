@@ -57,6 +57,55 @@ class ListInteropTest < Minitest::Test
     end
   end
 
+  # `--files-from` lists the names it is given and nothing below them unless `-r`
+  # is named: `-a` does not recurse into a listed directory (stock leaves it
+  # empty), while `-r` does. The names keep their directories either way.
+  def test_archive_lists_a_named_directory_without_recursing
+    with_trees do |source, dest, program|
+      list = File.join(File.dirname(source), "list.txt")
+      File.write(list, "sub\n")
+
+      status, _, diagnostics = run_cli(
+        ["-a", "--files-from=#{list}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert File.directory?(File.join(dest, "sub"))
+      refute File.exists?(File.join(dest, "sub", "nested.txt"))
+    end
+  end
+
+  # `--delete` needs `-r` or `-d` for the peer to scan anything, and a list
+  # with neither is still a list: stock sends it and deletes nothing from it.
+  def test_delete_with_a_list_and_no_recursion_is_accepted
+    with_trees do |source, dest, program|
+      list = File.join(File.dirname(source), "list.txt")
+      File.write(list, "sub\n")
+      File.write(File.join(dest, "stale.txt"), "old\n")
+
+      status, _, diagnostics = run_cli(
+        ["--delete", "--files-from=#{list}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert File.directory?(File.join(dest, "sub"))
+      assert File.exists?(File.join(dest, "stale.txt"))
+    end
+  end
+
+  def test_recursive_files_from_keeps_the_directories_of_its_names
+    with_trees do |source, dest, program|
+      list = File.join(File.dirname(source), "list.txt")
+      File.write(list, "hello.txt\nsub/nested.txt\n")
+
+      status, _, diagnostics = run_cli(
+        ["-r", "--files-from=#{list}", "-e", program, "#{source}/", "host:#{dest}"])
+
+      assert_equal 0, status, diagnostics
+      assert File.exists?(File.join(dest, "hello.txt"))
+      assert File.exists?(File.join(dest, "sub", "nested.txt"))
+      refute File.exists?(File.join(dest, "nested.txt"))
+    end
+  end
+
   # `-r` takes precedence over `-d`, as rsync's manual says, so the same command
   # line with `-a` walks the whole tree.
   def test_recursion_wins_over_dirs
