@@ -129,8 +129,14 @@ class CommandTest < Minitest::Test
     assert_equal 5_i64, Command.parse(%w[--max-delete=5 src/ dest]).options.max_delete
   end
 
-  def test_a_negative_count_is_refused
-    assert_raises(UsageError) { Command.parse(%w[--max-delete=-1 src/ dest]) }
+  # A negative limit is accepted, not refused: it holds back every deletion,
+  # as stock does (it was refused here before issue 7).
+  def test_a_negative_max_delete_is_a_limit_of_nothing
+    assert_equal(-1_i64, Command.parse(%w[--max-delete=-1 src/ dest]).options.max_delete)
+  end
+
+  def test_a_max_delete_that_is_not_a_number_is_refused
+    assert_raises(UsageError) { Command.parse(%w[--max-delete=many src/ dest]) }
   end
 
   def test_an_exclude_pattern_becomes_a_rule

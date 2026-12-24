@@ -465,7 +465,7 @@ module OpenRsyncCrystal
         nil
       },
       max_delete: ->(command : Command, _on : Bool, value : String?) {
-        command.max_delete = Command.count("--max-delete", value)
+        command.max_delete = Command.max_delete(value)
         nil
       },
       temp_dir: ->(command : Command, _on : Bool, value : String?) {
@@ -1119,6 +1119,17 @@ module OpenRsyncCrystal
       Core::SizeArg.parse_max_alloc(value.to_s)
     rescue ex : Core::Error
       raise UsageError.new(ex.message.to_s)
+    end
+
+    # `--max-delete` takes any whole number. A negative one is not an error to
+    # rsync: it is a limit of nothing, so every deletion is held back and the run
+    # reports the limit like any other (measured: exit 25, nothing removed).
+    def self.max_delete(value : String?) : Int64
+      text = value.to_s
+      number = text.to_i64?
+      raise UsageError.new("--max-delete: #{text.inspect} is not a number") if number.nil?
+
+      number
     end
 
     # A plain count, `--max-delete` and `--contimeout` being counts of things

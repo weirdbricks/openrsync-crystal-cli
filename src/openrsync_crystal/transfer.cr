@@ -14,10 +14,15 @@ module OpenRsyncCrystal
     # vanished before they could be transferred.
     VANISHED = 24
 
+    # Status rsync gives a transfer whose only shortfall is deletions that
+    # `--max-delete` held back.
+    DELETE_LIMIT = 25
+
     def initialize(@command : Command, @output : IO = STDOUT, @diagnostics : IO = STDERR)
       @stats = Core::TransferStats.new
       @errors = 0_i64
       @vanished = false
+      @delete_limit = false
     end
 
     def run : Int32
@@ -228,6 +233,7 @@ module OpenRsyncCrystal
           @stats = receiver.stats
           @errors = receiver.errors
           @vanished = receiver.vanished?
+          @delete_limit = receiver.delete_limit_reached?
         ensure
           show_peer_messages(session.wire)
         end
@@ -245,10 +251,12 @@ module OpenRsyncCrystal
       status
     end
 
+    # Stock settles 23 over 24 over 25 when more than one applies (measured).
     private def settle(outcome : OpenRsyncCrystalSsh::Outcome) : Int32
       return outcome.status unless outcome.status.zero?
       return PARTIAL unless @errors.zero?
       return VANISHED if @vanished
+      return DELETE_LIMIT if @delete_limit
 
       0
     end
@@ -261,18 +269,33 @@ module OpenRsyncCrystal
       when PARTIAL
         @diagnostics.puts "#{CLI::PROGRAM} error: some files/attrs were not transferred " \
                           "(see previous errors) (code #{status})"
+      when DELETE_LIMIT
+        @diagnostics.puts "#{CLI::PROGRAM} error: the --max-delete limit stopped " \
+                          "deletions (code #{status})"
       end
     rescue IO::Error
       # A closed diagnostic stream does not change the status.
     end
 
-    # The peer's own error lines. Stock rsync sends them on its stderr from
+    # The peer's own lines. Stock rsync sends its errors on its stderr from
     # protocol 29, where the ssh transport already shows them as they arrive,
     # and below that on the wire, which the core keeps without printing. So a
     # line found here came by the wire and is printed once here, escaped the
     # way the core escapes a name it writes: the peer's words are untrusted.
+    #
+    # Its info lines are printed on stdout, as stock's client prints them: the
+    # notice a receiving peer makes when `--max-delete` stops deletions is one
+    # of them below protocol 29 (measured). A `--list-only` run prints its own
+    # listing (`listing_io`), which the peer's lines would repeat, so they are
+    # left out there.
     private def show_peer_messages(wire : Core::Wire) : Nil
       wire.peer_messages.each do |frame|
+        if frame.tag.info?
+          next if @command.options.list_only
+
+          @output.puts Core::LogFile.escaped(String.new(frame.payload).rstrip("\n"))
+          next
+        end
         next unless frame.tag.error_xfer? || frame.tag.error? || frame.tag.warning?
 
         text = String.new(frame.payload).rstrip("\n")
