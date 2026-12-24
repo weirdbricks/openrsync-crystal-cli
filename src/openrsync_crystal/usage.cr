@@ -23,11 +23,16 @@ module OpenRsyncCrystal
       \t[--backup-dir=dir]
       \t[--block-size=size, -B size]
       \t[--bwlimit=limit]
-      \t[--checksum, -c] [--checksum-choice=method, --cc method]
+      \t[--chmod=spec]
+      \t[--checksum, -c] [--checksum-choice=method, --cc method] [--checksum-seed=num]
+      \t[--remote-option=opt, -M opt]
       \t[--compress, -z] [--compress-choice=method] [--compress-level=num]
       \t[--skip-compress=list]
       \t[--compare-dest=dir] [--copy-dest=dir] [--link-dest=dir]
       \t[--contimeout=seconds] [--timeout=seconds]
+      \t[--stop-after=mins, --time-limit=mins] [--stop-at=y-m-dTh:m]
+      \t[--blocking-io] [--outbuf=N|L|B] [--compress-threads=num]
+      \t[--stderr=errors]
       \t[--copy-dirlinks, -k]
       \t[--copy-links, -L]
       \t[--copy-unsafe-links]
@@ -90,6 +95,9 @@ module OpenRsyncCrystal
       `-X` and `-A` carry extended attributes and access control lists, and a
       doubled `-X` is rsync's copy-all mode. Both need protocol 30 or higher,
       and a named lower `--protocol` is refused.
+
+      `-M`/`--remote-option` adds its word to the peer's command line, in the
+      order given, and each word reaches the peer as one word whatever it holds.
 
       `--checksum-choice` takes one of #{Command::CHECKSUM_CHOICES.join(", ")},
       rsync's own menu, and puts it on the peer's command line: both ends then

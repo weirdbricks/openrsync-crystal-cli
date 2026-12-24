@@ -22,9 +22,11 @@ module OpenRsyncCrystal
       :bwlimit, :rsync_path, :backup_dir, :suffix, :contimeout, :compare_dest,
       :copy_dest, :link_dest, :protocol, :compress_choice, :compress_level,
       :skip_compress, :max_alloc, :out_format, :log_file, :log_file_format,
-      :partial_dir, :checksum_choice, :time_limit, :modify_window, :info,
-      :usermap, :groupmap, :chown, :timeout, :write_batch, :only_write_batch,
-      :read_batch,
+      :partial_dir, :checksum_choice, :checksum_seed, :stop_after, :stop_at,
+      :outbuf, :compress_threads, :stderr,
+      :modify_window, :info,
+      :usermap, :groupmap, :chown, :chmod, :remote_option,
+      :timeout, :write_batch, :only_write_batch, :read_batch,
     }
 
     # The keys that are exactly one switch in the options record, so their name
@@ -38,7 +40,7 @@ module OpenRsyncCrystal
       :copy_unsafe_links, :keep_dirlinks, :ignore_existing,
       :ignore_non_existing, :ignore_errors, :force_delete, :del_excl,
       :partial, :backup, :bit8, :from0, :omit_dir_times, :omit_link_times,
-      :acls, :fake_super, :dirs, :prune_empty, :list_only,
+      :acls, :fake_super, :dirs, :prune_empty, :list_only, :munge_links,
       :fsync, :preallocate, :open_noatime,
       :ignore_missing_args, :delete_missing_args, :inplace,
       :executability, :delay_updates, :mkpath, :super_user, :remove_source_files,
@@ -48,6 +50,9 @@ module OpenRsyncCrystal
     # real rsync option, so "unknown option" would be the wrong answer: the
     # port has decided not to have it, and a caller is owed that decision
     # rather than a spelling complaint.
+    DAEMON_ONLY = "it is for an rsync daemon connection, and this port reaches a " \
+                  "host over ssh only"
+
     DECLINED = {
       "iconv" => "this port declines it deliberately and the peer's own charset " \
                  "is never sent; convert the names on either end instead",
@@ -55,6 +60,32 @@ module OpenRsyncCrystal
       # "unknown option" and exits 1 — and the list's order is the protocol's
       # rather than the sort implementation's in any case, so there is nothing
       # to ask for.
+      # Measured: stock 3.5.0 built without creation times answers `--crtimes`
+      # and `-N` with "This rsync does not support --crtimes (-N)" and exits 1.
+      "crtimes"      => "this port neither reads nor writes creation times",
+      "copy-devices" => "it copies a device's contents into a regular file, which " \
+                        "this port does not do",
+      "write-devices" => "it writes a transfer into a device file, which this port " \
+                         "does not do",
+      # Daemon options: stock takes them for a plain transfer and ignores them,
+      # and `--password-file` is refused by stock outside a daemon (measured). This
+      # port makes no daemon connection, so each one would do nothing it asks.
+      "address"       => DAEMON_ONLY,
+      "port"          => DAEMON_ONLY,
+      "sockopts"      => DAEMON_ONLY,
+      "early-input"   => DAEMON_ONLY,
+      "no-motd"       => DAEMON_ONLY,
+      "password-file" => DAEMON_ONLY,
+      "trust-sender"  => "trusting the sender's list would skip the name checks " \
+                        "this port keeps on every list, so the switch is refused " \
+                        "rather than taken",
+      "insecure-links" => "it switches off checks on links, which this port keeps",
+      "old-args"       => "it leaves a remote path unquoted for the far shell to split, " \
+                    "and this port always quotes one",
+      "confine-root" => "it confines the transfer to a path this port does not " \
+                        "confine, so it is refused rather than ignored",
+      "debug" => "this port writes no debug log, so the switch is refused rather " \
+                 "than answered with an empty one",
       "use-qsort" => "stock rsync 3.5.0 has no such option (measured: it answers " \
                      "\"unknown option\" and exits 1), and this port always sorts a " \
                      "list the way the protocol compares it",
@@ -111,6 +142,7 @@ module OpenRsyncCrystal
       'y' => :fuzzy,
       'z' => :compress,
       '@' => :modify_window,
+      'M' => :remote_option,
     }
 
     # The long switches and, for each, the key and whether it turns a flag on
@@ -128,6 +160,8 @@ module OpenRsyncCrystal
       "cc"                  => {:checksum_choice, true},
       "checksum"            => {:checksum, true},
       "checksum-choice"     => {:checksum_choice, true},
+      "checksum-seed"       => {:checksum_seed, true},
+      "remote-option"       => {:remote_option, true},
       "compare-dest"        => {:compare_dest, true},
       "compress"            => {:compress, true},
       "compress-choice"     => {:compress_choice, true},
@@ -154,6 +188,7 @@ module OpenRsyncCrystal
       "exclude-from"        => {:exclude_from, true},
       "existing"            => {:ignore_non_existing, true},
       "fake-super"          => {:fake_super, true},
+      "munge-links"         => {:munge_links, true},
       "files-from"          => {:files_from, true},
       "filter"              => {:filter, true},
       "force"               => {:force_delete, true},
@@ -224,6 +259,10 @@ module OpenRsyncCrystal
       "no-p"                => {:preserve_perms, false},
       "no-progress"         => {:progress, false},
       "no-s"                => {:secluded_args, false},
+      "blocking-io"         => {:absent_off, true},
+      "outbuf"              => {:outbuf, true},
+      "compress-threads"    => {:compress_threads, true},
+      "stderr"              => {:stderr, true},
       "no-sparse"           => {:sparse, false},
       "no-super"            => {:super_user, false},
       "no-t"                => {:preserve_times, false},
@@ -236,6 +275,7 @@ module OpenRsyncCrystal
       "append"              => {:append, true},
       "append-verify"       => {:append_verify, true},
       "atimes"              => {:atimes, true},
+      "chmod"               => {:chmod, true},
       "chown"               => {:chown, true},
       "delay-updates"       => {:delay_updates, true},
       "executability"       => {:executability, true},
@@ -311,7 +351,9 @@ module OpenRsyncCrystal
       "stats"               => {:stats, true},
       "suffix"              => {:suffix, true},
       "temp-dir"            => {:temp_dir, true},
-      "time-limit"          => {:time_limit, true},
+      "time-limit"          => {:stop_after, true},
+      "stop-after"          => {:stop_after, true},
+      "stop-at"             => {:stop_at, true},
       "timeout"             => {:timeout, true},
       "times"               => {:preserve_times, true},
       "update"              => {:update, true},
@@ -511,6 +553,18 @@ module OpenRsyncCrystal
         command.checksum_choice = Command.checksum(value)
         nil
       },
+      # `-M`/`--remote-option=OPT` adds OPT to the command line the peer is
+      # started with, in the order given (`-M` is stock's own spelling).
+      remote_option: ->(command : Command, _on : Bool, value : String?) {
+        command.remote_options << value.to_s
+        nil
+      },
+      # `--checksum-seed=N` is the seed both ends mix into their checksums. It
+      # travels to the peer's command line, which then sends it back as its own.
+      checksum_seed: ->(command : Command, _on : Bool, value : String?) {
+        command.checksum_seed = Command.checksum_seed(value)
+        nil
+      },
       filter: ->(command : Command, _on : Bool, value : String?) {
         command.rules.add(value.to_s, Core::RuleType::None, delimiter: command.rule_delimiter)
         nil
@@ -602,13 +656,26 @@ module OpenRsyncCrystal
         command.connect_timeout = on ? Command.count("--contimeout", value).to_i32 : nil
         nil
       },
-      # `--time-limit` is a deadline on the whole run, which this port has no way
-      # to keep; only `0`, which stock reads as no limit, is accepted.
-      time_limit: ->(_command : Command, _on : Bool, value : String?) {
-        seconds = Command.count("--time-limit", value)
-        unless seconds.zero?
-          raise UsageError.new("--time-limit=#{value} is not honoured: this port " \
-                               "has no transfer deadline (only 0, no limit, is accepted)")
+      # `--stop-after=MINS` and `--time-limit=MINS` are the same deadline, which
+      # the transfer keeps (see `Command#deadline`).
+      stop_after: ->(command : Command, _on : Bool, value : String?) {
+        command.stop_after = Command.minutes(value)
+        nil
+      },
+      # `--stop-at=y-m-dTh:m` is an absolute deadline in local time.
+      stop_at: ->(command : Command, _on : Bool, value : String?) {
+        command.stop_at = Command.stop_at(value)
+        nil
+      },
+      # Switches that change nothing this port writes, which stock accepts: a
+      # negation (off is what this port does already), and `--blocking-io`,
+      # which only says how the remote shell's I/O is blocked.
+      absent_off: ->(_command : Command, _on : Bool, _value : String?) { nil },
+      # `--outbuf` says how stdout is buffered. The lines this port prints are the
+      # same whichever way it is buffered, so only the stock modes are taken.
+      outbuf: ->(_command : Command, _on : Bool, value : String?) {
+        unless %w[N L B].includes?(value.to_s)
+          raise UsageError.new("--outbuf=#{value} is refused: use N, L or B")
         end
         nil
       },
@@ -635,10 +702,23 @@ module OpenRsyncCrystal
         command.timeout = seconds.to_i32
         nil
       },
-      # Negations of switches this port does not have (or declines), which stock
-      # accepts. Off is what this port does already, so there is nothing to set.
-      absent_off: ->(_command : Command, _on : Bool, _value : String?) { nil },
-      protocol:   ->(command : Command, _on : Bool, value : String?) {
+      # `--compress-threads` sets how many threads compress one stream. The data
+      # a peer decodes is the same on one thread, so the count is only checked.
+      compress_threads: ->(_command : Command, _on : Bool, value : String?) {
+        Command.count("--compress-threads", value)
+        nil
+      },
+      # `--stderr` says which messages reach stderr. This port sends its errors
+      # there and nothing else, which is the `errors` mode; the other two would
+      # send more than it does, so they are refused by name.
+      stderr: ->(_command : Command, _on : Bool, value : String?) {
+        unless value.to_s == "errors"
+          raise UsageError.new("--stderr=#{value} is refused: this port sends only " \
+                               "its errors to stderr, which is --stderr=errors")
+        end
+        nil
+      },
+      protocol: ->(command : Command, _on : Bool, value : String?) {
         command.protocol = Command.protocol_version(value)
         nil
       },
@@ -696,6 +776,12 @@ module OpenRsyncCrystal
       },
       chown: ->(command : Command, _on : Bool, value : String?) {
         command.chown(value)
+        nil
+      },
+      # `--chmod` may be given more than once, and the edits apply in the order
+      # they were named (each one is read on its own, as stock reads it).
+      chmod: ->(command : Command, _on : Bool, value : String?) {
+        command.chmod_spec = Command.chmod(value, command.chmod_spec)
         nil
       },
       info: ->(command : Command, _on : Bool, value : String?) {
@@ -847,9 +933,34 @@ module OpenRsyncCrystal
     # and the session are both built from that one answer.
     getter? inc_recurse : Bool = false
 
+    # The `--chmod` edits, read in the order they were named, or nil for none.
+    property chmod_spec : Core::ChmodSpec? = nil
+
     # The digest `--checksum-choice`/`--cc` named, if any. `nil` means the two
     # ends trade name lists; a name means both skip them and use it.
     property checksum_choice : Core::Checksum::Algorithm? = nil
+
+    # The whole-minute limit `--stop-after` or `--time-limit` named, or nil.
+    property stop_after : Int64? = nil
+
+    # The absolute deadline `--stop-at` named, or nil.
+    property stop_at : Time? = nil
+
+    # The moment the run must stop, from whichever deadline is named (the earlier
+    # one when both are), counted from now: the transfer calls this as it starts.
+    def deadline : Time?
+      after = @stop_after.try { |minutes| Time.local + minutes.minutes }
+      return @stop_at unless after
+      return after unless stop = @stop_at
+
+      after < stop ? after : stop
+    end
+
+    # The seed `--checksum-seed` named, or nil for none.
+    property checksum_seed : Int32? = nil
+
+    # The words `-M`/`--remote-option` named, in order, for the peer's command line.
+    property remote_options : Array(String) = [] of String
 
     # `--out-format`, the shape of the line a receiving side prints per item,
     # and `--log-file`/`--log-file-format`, the file it writes those lines to
@@ -980,6 +1091,9 @@ module OpenRsyncCrystal
       while position < word.size
         char = word[position]
         position += 1
+        if char == 'N'
+          raise UsageError.new("-N is refused: #{DECLINED["crtimes"]}")
+        end
         key = SHORT[char]?
         raise UsageError.new("unknown option -#{char}") if key.nil?
 
@@ -1050,6 +1164,8 @@ module OpenRsyncCrystal
         compress_choice: @compress_choice,
         compress_level: @compress_level,
         checksum_choice: @checksum_choice,
+        checksum_seed: @checksum_seed,
+        remote_options: @remote_options,
         skip_compress: @skip_compress,
         copy_dirlinks: @flags[:copy_dirlinks],
         copy_links: @flags[:copy_links],
@@ -1127,6 +1243,8 @@ module OpenRsyncCrystal
         write_batch: @write_batch,
         only_write_batch: @only_write_batch,
         read_batch: @read_batch,
+        munge_links: @flags[:munge_links],
+        chmod: @chmod_spec,
       )
 
       # The one combination of the attribute switches that cannot mean
@@ -1572,6 +1690,54 @@ module OpenRsyncCrystal
       raise UsageError.new(ex.message.to_s)
     end
 
+    # `--stop-after` and `--time-limit` take a number of whole minutes. Stock
+    # reads the front of the value the way `atoi` does, so `1.5` and `5x` are
+    # one and five minutes, and anything under one minute is refused under the
+    # `--stop-after` name for both (measured: `0`, `0.5`, `-3`, `abc` and
+    # `--time-limit=0` all exit 1).
+    def self.minutes(value : String?) : Int64
+      text = value.to_s
+      number = text.lstrip.match(/\A[+-]?\d+/).try(&.[0].to_i64?)
+      if number.nil? || number < 1
+        raise UsageError.new("invalid --stop-after value: #{text}")
+      end
+
+      number
+    end
+
+    # `--stop-at=y-m-dTh:m`, read as stock reads it: in local time, and it must
+    # still be ahead of now (measured: a past time is refused with exit 1).
+    def self.stop_at(value : String?) : Time
+      text = value.to_s
+      match = text.match(/\A(\d{4})-(\d{1,2})-(\d{1,2})T(\d{1,2}):(\d{1,2})\z/)
+      raise UsageError.new("invalid --stop-at format: #{text}") unless match
+
+      parts = match.captures.map(&.to_s.to_i)
+      moment = begin
+        Time.local(parts[0], parts[1], parts[2], parts[3], parts[4])
+      rescue ArgumentError
+        raise UsageError.new("invalid --stop-at format: #{text}")
+      end
+      raise UsageError.new("--stop-at time is not in the future: #{text}") unless moment > Time.local
+
+      moment
+    end
+
+    # `--checksum-seed` takes any 32-bit number, a negative one or one with a
+    # leading sign or spaces included, which stock reads and forwards as the bare
+    # number (measured: -1, +5 and " 5" are taken, 5x, abc and 99999999999 are
+    # refused with exit 1).
+    def self.checksum_seed(value : String?) : Int32
+      text = value.to_s
+      number = text.lstrip.to_i64?
+      raise UsageError.new("--checksum-seed=#{text}: invalid numeric value") if number.nil?
+      unless Int32::MIN <= number <= Int32::MAX
+        raise UsageError.new("--checksum-seed=#{text}: number too large or too small")
+      end
+
+      number.to_i32
+    end
+
     # `--max-delete` takes any whole number. A negative one is not an error to
     # rsync: it is a limit of nothing, so every deletion is held back and the run
     # reports the limit like any other (measured: exit 25, nothing removed).
@@ -1672,6 +1838,16 @@ module OpenRsyncCrystal
       raise UsageError.new(
         "--checksum-choice: #{text.inspect} is not a digest this port has " \
         "(#{CHECKSUM_CHOICES.join(", ")})")
+    end
+
+    # One `--chmod=SPEC`, read as the core reads it, and appended to the edits
+    # named before it. A spec stock refuses is refused with its own words, here
+    # as the command line's error.
+    def self.chmod(value : String?, prior : Core::ChmodSpec?) : Core::ChmodSpec
+      spec = Core::ChmodSpec.parse(value.to_s)
+      prior ? prior + spec : spec
+    rescue ex : Core::Error
+      raise UsageError.new(ex.message.to_s)
     end
 
     # `--compress-level=N`. Every 32-bit number is accepted, the way rsync's

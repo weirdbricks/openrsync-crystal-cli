@@ -277,9 +277,7 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   (`--no-write-devices`, `--no-msgs2stderr`, `--no-N`, and
   `--no-iconv` although the switch is declined) change nothing, because off is
   what this port does already. Stock sends `--no-msgs2stderr` to its peer; this
-  port does not, which the peer does not act on by default. `--time-limit` is a
-  transfer deadline this port cannot keep, so only `--time-limit=0` (no limit)
-  is accepted and any other value is refused by name.
+  port does not, which the peer does not act on by default.
 - **Batch files (`--write-batch`, `--only-write-batch`, `--read-batch`).** A
   recording is the core's `Batch`: the ssh transport builds the session with
   `recording:` when the options record, which pins the digest and the zlib
@@ -295,6 +293,13 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   script stock writes beside a batch, and item lines or progress from a replay
   (the core's replay has no output hook). A signal during a replay exits 20 at
   once, leaving whatever the replay had written.
+- **`--stop-after`, `--time-limit` and `--stop-at` are kept.** The first two are
+  the same deadline in whole minutes, read as stock reads them (the integer
+  part, so `1.5` is one minute, and a value under one minute is refused, `0`
+  included). `--stop-at` is local time and must be in the future. When the
+  deadline comes the run stops the way a signal stops it, prints stock's
+  `stopping at requested limit`, and exits 30. The port reads `--stop-at` in the
+  one form stock's sscanf takes in the usual case; looser spellings are refused.
   A doubled `-U` (`-UU`, whose other half is `--open-noatime`) is refused.
 - **`--info` honours only what it can print.** STATS, PROGRESS1 and NONE are
   honoured; a level of 0 is accepted; every other word that would print a line
@@ -322,6 +327,39 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   passes with it. Below protocol 30 writes are raw, so no frame is sent there.
   The push side's own quiet stretches are not given a keep-alive: its delta scan
   writes its tokens as it goes.
+- **`--chmod=SPEC` is applied by the two ends, never sent.** Stock rsync does
+  not put `--chmod` on the peer's command line (measured), so the core edits the
+  list: the sender where it builds each chunk, the receiver where it reads each
+  mode. Specs are read as stock reads them, and each `--chmod` option is checked
+  on its own and applied in order. One measured quirk is not copied: with `o=ts`
+  in one piece stock leaves the sticky bit as it was, and this port sets it.
+- **`-M`/`--remote-option` goes on the peer's command line as given.** Each word
+  is shell-quoted as one word, and nothing in this port reads it, so a word the
+  peer refuses (`--foo`) fails the run as it does under stock.
+- **Refused by name, as stock refuses or would do nothing useful here.**
+  `--crtimes`/`-N` (creation times are not carried; stock's own build without
+  them refuses the same way, measured), `--copy-devices` and `--write-devices`
+  (no device contents are copied or written), and the daemon options `--address`,
+  `--port`, `--sockopts`, `--early-input`, `--no-motd` and `--password-file`
+  (stock takes most of them for a plain transfer and refuses `--password-file`
+  outside a daemon; this port makes no daemon connection). `--copy-as` is not
+  examined here and stays "unknown option".
+- **Client-only switches, taken and not sent.** `--blocking-io`, `--outbuf=N|L|B`,
+  `--compress-threads=N` and `--stderr=errors` change nothing this port writes:
+  stock does not send them to the peer (measured), and the data a peer decodes is
+  the same. A value outside the stock set is refused. `--stderr=all` and
+  `--stderr=client` are refused by name, since they would send more to stderr
+  than this port does.
+- **Refused by name, though stock takes them.** `--trust-sender` (it would skip
+  the name checks this port keeps on every list), `--insecure-links` (this port
+  keeps its checks), `--old-args` (stock then leaves a remote path unquoted, so
+  `host:a b` is two names to the far shell, measured; this port always quotes), `--confine-root` (it confines a transfer to a
+  path this port does not confine) and `--debug` (this port writes no debug log).
+- **`--munge-links` is the receiving side's, as stock's is.** A pull writes each
+  symlink target with `/rsyncd-munged/` in front (measured: `ok -> t` lands as
+  `/rsyncd-munged/t`). A push changes nothing, since stock never sends the option
+  to the peer. The `--safe-links` check runs on the peer's own target, before the
+  prefix.
 - **`-y` needs protocol 29 and `-U` needs 28, refused before a peer is spawned.**
   Stock fails in the handshake (exit 2) or mid-list (exit 22) at a lower named
   protocol; this port answers with exit 1 first, as it does for `-X`.
