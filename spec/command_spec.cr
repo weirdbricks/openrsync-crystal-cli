@@ -122,7 +122,21 @@ class CommandTest < Minitest::Test
   def test_a_bad_size_is_refused
     error = assert_raises(UsageError) { Command.parse(%w[--max-size=wide src/ dest]) }
 
-    assert_includes error.message.to_s, "is not a size"
+    assert_includes error.message.to_s, "--max-size=wide is invalid"
+  end
+
+  # `--bwlimit` is KiB a second unless a suffix says otherwise; `0` is no limit,
+  # and a rate under 512 bytes a second is refused as rsync refuses it.
+  def test_bwlimit_is_kib_unless_a_suffix_says_otherwise
+    assert_equal 1_024_000_i64, Command.parse(%w[--bwlimit=1000 src/ dest]).options.bwlimit
+    assert_equal 1_000_000_i64, Command.parse(%w[--bwlimit=1MB src/ dest]).options.bwlimit
+    assert_equal 0_i64, Command.parse(%w[--bwlimit=0 src/ dest]).options.bwlimit
+  end
+
+  def test_a_bwlimit_under_512_bytes_is_refused
+    error = assert_raises(UsageError) { Command.parse(%w[--bwlimit=1b src/ dest]) }
+
+    assert_includes error.message.to_s, "--bwlimit=1b is too small"
   end
 
   def test_max_delete_is_a_count

@@ -439,19 +439,21 @@ module OpenRsyncCrystal
         nil
       },
       block_size: ->(command : Command, _on : Bool, value : String?) {
-        command.block_size = Command.size("--block-size", value)
+        command.block_size = Command.size("block-size", value)
         nil
       },
+      # `--bwlimit` is KiB per second unless a suffix says otherwise, and rsync
+      # refuses a rate under 512 bytes a second (`0` is no limit).
       bwlimit: ->(command : Command, _on : Bool, value : String?) {
-        command.bwlimit = Command.size("--bwlimit", value)
+        command.bwlimit = Command.size("bwlimit", value, 'K', BWLIMIT_MIN)
         nil
       },
       max_size: ->(command : Command, _on : Bool, value : String?) {
-        command.max_size = Command.size("--max-size", value)
+        command.max_size = Command.size("max-size", value)
         nil
       },
       min_size: ->(command : Command, _on : Bool, value : String?) {
-        command.min_size = Command.size("--min-size", value)
+        command.min_size = Command.size("min-size", value)
         nil
       },
       # `--max-alloc` is rsync's ceiling on one allocation made from a length a
@@ -1051,26 +1053,20 @@ module OpenRsyncCrystal
       @flags[:from0] ? '\0' : '\n'
     end
 
-    # A byte count the way rsync's size options read one: a number, optionally
-    # fractional, optionally followed by b/k/m/g/t/p (powers of 1024) and an
-    # optional trailing `ib`.
-    def self.size(option : String, value : String?) : Int64
-      text = value.to_s
-      match = text.match(/\A(\d+(?:\.\d+)?)([bBkKmMgGtTpP])?(?:i?[bB])?\z/)
-      raise UsageError.new("#{option}: #{text.inspect} is not a size") if match.nil?
+    # The smallest `--bwlimit` rate rsync accepts, in bytes a second, from its
+    # own `parse_size_arg()` call for the option.
+    BWLIMIT_MIN = 512_i64
 
-      scale = case match[2]?.try(&.downcase)
-              when "k" then 1024_i64
-              when "m" then 1024_i64 ** 2
-              when "g" then 1024_i64 ** 3
-              when "t" then 1024_i64 ** 4
-              when "p" then 1024_i64 ** 5
-              else          1_i64
-              end
-      product = match[1].to_f * scale
-      raise UsageError.new("#{option}: #{text.inspect} is too large") if product >= Int64::MAX.to_f
-
-      product.to_i64
+    # A size option's value in bytes, read through the core's `SizeArg` so the
+    # grammar (`1.5m`, `1KB`, `1KiB`, `1K-1`) and its refusals are the ones the
+    # peer reads. `default_suffix` is the unit a bare number is in, and `min` is
+    # the smallest value accepted (0 is always accepted). Its refusals are the
+    # caller's command line, so they surface as one.
+    def self.size(option : String, value : String?, default_suffix : Char = 'b',
+                  min : Int64 = 0_i64) : Int64
+      Core::SizeArg.parse_size(value.to_s, option, min, default_suffix)
+    rescue ex : Core::Error
+      raise UsageError.new(ex.message.to_s)
     end
 
     # A directory option's value: the path, or nil when it names the
