@@ -32,17 +32,20 @@ class SwitchOptionsTest < Minitest::Test
     assert Command.parse(%w[--append -W --no-W src/ dest]).options.appending?
   end
 
-  # `-U` carries access times from protocol 28, and a doubled `-U` is refused
-  # by name (its other half is `--open-noatime`).
-  def test_atimes_need_protocol_28_and_a_doubled_one_is_refused
+  # `-U` carries access times from protocol 28, and a doubled `-U` also opens
+  # files without reading their access time, as stock's parser settles it.
+  def test_atimes_need_protocol_28_and_a_doubled_one_opens_noatime
     assert_equal 1, Command.parse(%w[-U src/ dest]).atimes_count
     assert_equal 0, Command.parse(%w[-U --no-U src/ dest]).atimes_count
 
     error = assert_raises(UsageError) { Command.parse(%w[-U --protocol=27 src/ dest]) }
     assert_includes error.message.to_s, "protocol 28"
 
-    error = assert_raises(UsageError) { Command.parse(%w[-UU src/ dest]) }
-    assert_includes error.message.to_s, "-UU is refused"
+    doubled = Command.parse(%w[-UU src/ dest])
+    assert_equal 2, doubled.atimes_count
+    assert doubled.options.open_noatime
+    refute Command.parse(%w[-U src/ dest]).options.open_noatime
+    refute Command.parse(%w[-UU --no-U src/ dest]).atimes_count.positive?
   end
 
   # `-y` is a basis search the peer must be able to name, from protocol 29.
@@ -104,21 +107,26 @@ class SwitchOptionsTest < Minitest::Test
   end
 
   # `--info` reads the words stock reads. Its unknown words are refused as stock
-  # refuses them, and the levels this port cannot print are refused by name, but
-  # a later NONE silences a refusal before it.
-  def test_info_accepts_what_it_honours_and_refuses_the_rest
+  # refuses them, and every word stock accepts is taken, with the levels this
+  # port can act on carried into the options and the rest kept for the peer.
+  def test_info_accepts_the_stock_words_and_refuses_unknown_ones
     error = assert_raises(UsageError) { Command.parse(%w[--info=bogus src/ dest]) }
     assert_includes error.message.to_s, %(Unknown --info item: "bogus")
 
-    %w[--info=progress2 --info=name --info=all --info=help].each do |word|
-      error = assert_raises(UsageError) { Command.parse([word, "src/", "dest"]) }
-      assert_includes error.message.to_s, "is not honoured"
-    end
+    name = Command.parse(%w[--info=name src/ dest])
+    assert_equal "NAME", name.options.info
+    assert_equal 1, name.info_name_level
+    assert Command.parse(%w[--info=progress2 src/ dest]).progress?
+    assert_equal "ALL", Command.parse(%w[--info=all src/ dest]).options.info
+    assert Command.parse(%w[--info=help src/ dest]).info_help?
 
     assert Command.parse(%w[--info=stats src/ dest]).stats?
     refute Command.parse(%w[--info=stats0 src/ dest]).stats?
     assert Command.parse(%w[--info=progress src/ dest]).progress?
-    refute Command.parse(["--info=name,none", "src/", "dest"]).stats?
+    silent = Command.parse(["--info=name,none", "src/", "dest"])
+    refute silent.stats?
+    assert_equal "NONE", silent.options.info
+    assert_nil silent.info_name_level.positive? ? "" : nil
     refute Command.parse(%w[--info=all0 src/ dest]).progress?
     Command.parse(["--info=flist0,copy0", "src/", "dest"])
   end

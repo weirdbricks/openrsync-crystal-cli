@@ -100,7 +100,8 @@ module OpenRsyncCrystal
 
     # `--read-batch` replays a recording into one destination. The recording is
     # the sender, so there is no source, no peer and nothing spawned; the core's
-    # receiver reads the file and applies it (`Core::Batch.replay`). With a
+    # batch reader and session feed a receiver, built here so the caller's own
+    # output hooks take the replay's item lines as they do a live pull's. With a
     # destination named it writes there, and with none it writes the current
     # directory.
     private def replay : Int32
@@ -127,7 +128,17 @@ module OpenRsyncCrystal
     end
 
     private def replay_into(path : String, sink : String) : Int32
-      receiver = Core::Batch.replay(path, @command.options, sink, @command.rules)
+      reader = Core::Batch::Reader.open(path)
+      options = line_options(reader.options(@command.options))
+      arm_format_context(:receiver, [] of String, sink)
+      session = Core::Batch.session(reader, options)
+      receiver = Core::Receiver.new(session, options, sink, @command.rules, sources: nil)
+      receiver.diagnostics = @diagnostics
+      receiver.itemize_io = @output if own_lines?
+      receiver.info_output = @output unless quiet?
+      receiver.progress = Core::Progress.new(@output, level: @command.human_level) if @command.progress?
+      receiver.listing_io = @output if options.list_only
+      receiver.run
       @stats = receiver.stats
       @errors = receiver.errors
       @vanished = receiver.vanished?
@@ -305,6 +316,7 @@ module OpenRsyncCrystal
       end
 
       options = line_options
+      arm_format_context(:sender, source_ends.map(&.path), sink)
       outcome = SshTransport.connect(options, :sender,
         host: host, ssh: @command.ssh, sink: sink,
         verbose: @command.verbose, stderr_sink: @diagnostics,
@@ -312,6 +324,7 @@ module OpenRsyncCrystal
         protect_args: @command.protect_args?, timeout: handshake_timeout,
         on_transport: ->(transport : OpenRsyncCrystalSsh::Transport) {
           stop_connect(transport)
+          announce_connection(transport)
         }) do |session|
         arm_timeout(session)
         sender = Core::Sender.new(session, options, source_ends.map(&.path),
@@ -338,6 +351,8 @@ module OpenRsyncCrystal
     private def pull(host : String, remote_sources : Array(String), sink : String,
                      names : Array(Core::FilesFrom::Name)?) : Int32
       options = line_options
+      arm_format_context(:receiver, remote_sources, sink)
+      ordered = (!own_lines? || !quiet?) ? PullOutput.new(@output, created_root_line(options)) : nil
       outcome = SshTransport.connect(options, :receiver,
         host: host, ssh: @command.ssh, sources: remote_sources,
         verbose: @command.verbose, stderr_sink: @diagnostics,
@@ -345,13 +360,19 @@ module OpenRsyncCrystal
         protect_args: @command.protect_args?, timeout: handshake_timeout,
         on_transport: ->(transport : OpenRsyncCrystalSsh::Transport) {
           stop_connect(transport)
+          announce_connection(transport)
         }) do |session|
         arm_timeout(session)
         receiver = Core::Receiver.new(session, options, sink, @command.rules, names, sources: remote_sources)
         receiver.diagnostics = @diagnostics
-        receiver.itemize_io = @output if own_lines?
-        receiver.info_output = @output unless quiet?
-        receiver.progress = Core::Progress.new(@output, level: @command.human_level) if @command.progress?
+        receiver.itemize_io = ordered if own_lines? && ordered
+        receiver.info_output = ordered if !quiet? && ordered
+        if @command.progress? && ordered
+          receiver.progress = Core::Progress.new(PullProgress.new(ordered),
+            level: @command.human_level)
+        elsif @command.progress?
+          receiver.progress = Core::Progress.new(@output, level: @command.human_level)
+        end
         receiver.listing_io = @output if options.list_only
         @stop = -> { receiver.stop }
         begin
@@ -361,6 +382,7 @@ module OpenRsyncCrystal
           @vanished = receiver.vanished?
           @delete_limit = receiver.delete_limit_reached?
         ensure
+          ordered.try(&.finish)
           show_peer_messages(session.wire)
         end
       end
@@ -369,15 +391,15 @@ module OpenRsyncCrystal
     end
 
     # The format of the lines this run's own output takes: `--out-format` as
-    # named, else `-i`'s default, else `%n%L` when `-v` alone asks for the names
-    # (a name and a link's target, which is what stock's verbose client prints).
-    private def line_options : Core::Options
-      options = @command.options
+    # named, else `-i`'s default, else `%n%L` when `-v` or `--info=NAME` asks
+    # for the names (a name and a link's target, which is what stock's verbose
+    # client prints).
+    private def line_options(options : Core::Options = @command.options) : Core::Options
       return options if options.out_format
 
       if @command.itemize?
         options.copy_with(out_format: Core::LogFile::DEFAULT_FORMAT)
-      elsif names?
+      elsif names? || @command.info_name_level.positive?
         options.copy_with(out_format: NAMES_FORMAT)
       else
         options
@@ -397,7 +419,44 @@ module OpenRsyncCrystal
     end
 
     private def own_lines? : Bool
-      !quiet? && (@command.itemize? || !@command.out_format.nil? || names?)
+      !quiet? && (@command.itemize? || !@command.out_format.nil? || names? ||
+        @command.info_name_level.positive? || @command.info_deletion_level.positive?)
+    end
+
+    # Where `%U` and `%G` read the item's owner from, and which side's byte
+    # overhead `%b` uses. The core format fillers take these from the run.
+    private def arm_format_context(mode : Symbol, sources : Array(String),
+                                   sink : String) : Nil
+      roots = sources.map(&.rstrip('/'))
+      receiver = mode == :receiver
+      Core::LogFile::Format.stat_path = ->(line : Core::LogFile::Line) do
+        candidates = [] of String
+        base = sink.rstrip('/')
+        if receiver && !base.empty?
+          candidates << (line.name == "." ? base : File.join(base, line.name))
+        end
+        roots.each do |root|
+          next if root.empty?
+
+          candidates << (line.name == "." ? root : File.join(root, line.name))
+          candidates << File.join(File.dirname(root), line.name)
+        end
+        candidates.find { |path| !File.info?(path, follow_symlinks: false).nil? }
+      end
+      Core::LogFile::Format.bytes_extra = mode == :sender ? 43_i64 : 40_i64
+      Core::LogFile::Format.plain_deletions = @command.info_deletion_only?
+    end
+
+    # Stock's `-vv` line naming the remote command it is about to run, as the
+    # transport built it (the ssh program, its options, the host and the remote
+    # `rsync --server` words), with the count of words at the end.
+    private def announce_connection(transport : OpenRsyncCrystalSsh::Transport) : Nil
+      return unless @command.verbose > 1
+
+      command = transport.command
+      @output.puts "opening connection using: #{command.join(' ')}  (#{command.size} args)"
+    rescue IO::Error
+      # A closed output stream is not a reason to fail the transfer.
     end
 
     # ssh's status is the peer's own once a session was established, so it is
@@ -542,6 +601,120 @@ module OpenRsyncCrystal
 
     # The format `-v` alone writes: a name, and a link's ` -> target`.
     NAMES_FORMAT = "%n%L"
+
+    # The item line stock prints for `./` when a pull has just created its
+    # destination directory. The core omits that generator line, so it is
+    # written here from the same format the run's other lines use.
+    private def created_root_line(options : Core::Options) : String?
+      return unless own_lines?
+
+      format_text = options.out_format ||
+                    (@command.itemize? ? Core::LogFile::DEFAULT_FORMAT : NAMES_FORMAT)
+      format = Core::LogFile::Format.parse(format_text, "--out-format")
+      line = Core::LogFile::Line.new(".", Core::FileEntry::FORMAT_DIR, 0_i64, 0_i64,
+        nil, false, Core::Itemized.new(new_file: true, local_change: true), "recv")
+      return unless Core::LogFile.named_in?(line, format)
+
+      Core::LogFile.escaped(format.render(line))
+    end
+
+    # The receiving side's own lines, put in the order stock prints them: the
+    # list header first, then the names it skips and the names it deletes, then
+    # the item lines. A pull's generator prints its skipped and deleted names
+    # while it scans, before the names of the files whose data it still has to
+    # receive, which is not the order this side emits them.
+    private class PullOutput < IO
+      def initialize(@target : IO, @root_line : String? = nil)
+        @line = IO::Memory.new
+        @skips = [] of String
+        @deletions = [] of String
+        @rest = [] of String
+        @done = false
+        @passthrough = false
+        @root_done = false
+      end
+
+      def write(slice : Bytes) : Nil
+        if @passthrough
+          @target.write(slice)
+          return
+        end
+        slice.each do |byte|
+          if byte == '\n'.ord
+            take_line
+          else
+            @line.write_byte(byte)
+          end
+        end
+      end
+
+      def write_direct(slice : Bytes) : Nil
+        @target.write(slice)
+      end
+
+      def read(slice : Bytes) : Int32
+        raise IO::Error.new("write only")
+      end
+
+      def finish : Nil
+        return if @done
+
+        flush_all
+        @done = true
+      end
+
+      # Emits what has been held back and lets later lines through as they
+      # arrive, which is what a progress line needs: it comes after the names
+      # already seen and must not jump ahead of them.
+      def flush_all : Nil
+        return if @done || @passthrough
+
+        @passthrough = true
+        take_line unless @line.empty?
+        @skips.each { |line| @target.puts line }
+        @deletions.each { |line| @target.puts line }
+        @rest.each { |line| @target.puts line }
+        @skips.clear
+        @deletions.clear
+        @rest.clear
+      end
+
+      private def take_line : Nil
+        line = String.new(@line.to_slice)
+        @line.clear
+        if line.starts_with?("receiving ") || line.starts_with?("delta-transmission")
+          @target.puts line
+        elsif line.starts_with?("created directory")
+          @target.puts line
+          if !@root_done && (root = @root_line)
+            @root_done = true
+            @target.puts root
+          end
+        elsif line.starts_with?("skipping non-regular file")
+          @skips << line
+        elsif line.starts_with?("*deleting") || line.starts_with?("deleting ")
+          @deletions << line
+        else
+          @rest << line
+        end
+      end
+    end
+
+    # The progress stream of a pull: it flushes the lines held back by
+    # `PullOutput` before its first update, then writes straight through.
+    private class PullProgress < IO
+      def initialize(@ordered : PullOutput)
+      end
+
+      def write(slice : Bytes) : Nil
+        @ordered.flush_all
+        @ordered.write_direct(slice)
+      end
+
+      def read(slice : Bytes) : Int32
+        raise IO::Error.new("write only")
+      end
+    end
 
     # Stock settles 23 over 24 over 25 when more than one applies (measured).
     private def settle(peer : Int32) : Int32

@@ -232,6 +232,7 @@ module OpenRsyncCrystal
       "no-N"                => {:absent_off, false},
       "no-S"                => {:sparse, false},
       "no-U"                => {:atimes, false},
+      "no-atimes"           => {:atimes, false},
       "no-X"                => {:xattrs, false},
       "no-backup"           => {:backup, false},
       "no-bwlimit"          => {:bwlimit, false},
@@ -735,9 +736,12 @@ module OpenRsyncCrystal
         command.basedir(value, Core::BaseMode::Link, "--link-dest")
         nil
       },
-      # `-U` counts like `-X`: one carries access times, and `--no-U` clears them.
+      # `-U` counts like `-X`: one carries access times, the second also opens
+      # files without updating their access time, and `--no-U` clears the count
+      # while leaving the explicit noatime flag alone, as stock's parser does.
       atimes: ->(command : Command, on : Bool, _value : String?) {
-        command.atimes_count = on ? command.atimes_count + 1 : 0
+        command.note_atimes if on
+        command.clear_atimes unless on
         nil
       },
       # `-y` counts as well: the second one adds the alternate basis directories,
@@ -999,6 +1003,15 @@ module OpenRsyncCrystal
     property atimes_count : Int32 = 0
     property fuzzy_count : Int32 = 0
 
+    # The active `--info` levels, by their uppercase names. `NONE` clears the
+    # table and `ALL` fills it, so a later word can switch one back off; the
+    # table is what the options record receives as its `--info` value.
+    getter info_levels : Hash(String, Int32) = {} of String => Int32
+    @info_named : Bool = false
+
+    # Whether `--info=HELP` was named, which prints the table and ends the run.
+    property? info_help : Bool = false
+
     # `--append` and `--append-verify`, as one mode, and `--modify-window`, which
     # is nil when no window was named.
     property append_mode : Core::AppendMode = Core::AppendMode::Off
@@ -1015,10 +1028,6 @@ module OpenRsyncCrystal
     # How many `-F` were given: one reads `.rsync-filter` files, two also keep
     # those files out of the transfer.
     @filter_merges : Int32 = 0
-
-    # The first `--info` word this port cannot honour, which is refused unless a
-    # later `NONE` silences it (stock reads the words in order).
-    @info_refusal : String? = nil
 
     # The `--debug` words that still ask for output, in the order named. A word
     # at level 0 takes its own name back out, and `NONE` or `ALL0` takes them all
@@ -1219,6 +1228,7 @@ module OpenRsyncCrystal
         out_format: @out_format,
         itemize_all: @itemize_all,
         verbose: @verbose,
+        info: info_option_value,
         log_file: @log_file,
         log_format: @log_format,
         force_delete: @flags[:force_delete],
@@ -1287,21 +1297,11 @@ module OpenRsyncCrystal
           "the other copies attributes as data")
       end
 
-      # A doubled `-U` is rsync's other half as well: it also opens files without
-      # reading their access time (`--open-noatime`), which this port does not
-      # do for `-U`, so it is refused by name rather than half-honoured.
-      if @atimes_count > 1
-        raise UsageError.new(
-          "-UU is refused: rsync also opens files without reading their access " \
-          "time for it, which this port does not do (use -U alone)")
-      end
-
       if @flags[:super_user] && @flags[:fake_super]
         raise UsageError.new(
           "--super and --fake-super describe opposite receiving sides: one applies " \
           "privileged metadata, the other keeps it in attributes")
       end
-      raise UsageError.new(@info_refusal.to_s) unless @info_refusal.nil?
       raise UsageError.new(debug_refusal) unless @debug_on.empty?
 
       settle_core_refusals
@@ -1382,12 +1382,24 @@ module OpenRsyncCrystal
       @groupmap = "*:#{group}"
     end
 
-    # `--info`: the words stock reads, NAME with an optional level. A word this
-    # port can print is honoured: STATS, PROGRESS1 (per-file progress, which is
-    # what `--progress` prints), and NONE, which silences both and any refusal
-    # before it. A word at level 0 asks for nothing and is accepted. Any other
-    # word that would print a line this port does not print is refused by name,
-    # where stock prints it; an unknown word is refused as stock refuses it.
+    # `-U`/`--atimes` counts, and the second occurrence also asks for
+    # `--open-noatime`, as stock's own parser does.
+    def note_atimes : Nil
+      @atimes_count += 1
+      @flags[:open_noatime] = true if @atimes_count > 1
+    end
+
+    # `--no-U`/`--no-atimes` takes the count back to nothing and leaves an
+    # explicit `--open-noatime` alone.
+    def clear_atimes : Nil
+      @atimes_count = 0
+    end
+
+    # `--info`: the words stock reads, NAME with an optional level. Every word
+    # is taken: the names this port can print (NAME, DEL, FLIST, STATS,
+    # PROGRESS, NONE, ALL) are honoured, and the rest set a level that the core
+    # carries for a peer or a future report. A word at level 0 asks for nothing.
+    # Unknown words and malformed words are refused as stock refuses them.
     INFO_NAMES = %w[ALL BACKUP COPY DEL FLIST HELP MISC MOUNT NAME NONE NONREG
       PROGRESS REMOVE SKIP STATS SYMSAFE]
 
@@ -1401,45 +1413,84 @@ module OpenRsyncCrystal
           raise UsageError.new("Unknown --info item: #{name.inspect}")
         end
 
+        @info_named = true
         level = digits.empty? ? 1 : digits.to_i
         apply_info(name.upcase, level, word)
       end
     end
 
-    private def apply_info(name : String, level : Int32, word : String) : Nil
+    private def apply_info(name : String, level : Int32, _word : String) : Nil
       case name
-      when "STATS"
-        @stats = level > 0
-      when "PROGRESS"
-        if level > 1
-          @info_refusal ||= "--info=#{word}: this port shows per-file progress " \
-                            "only, so PROGRESS2 (total progress) is not honoured"
-        else
-          @progress = level > 0
-        end
+      when "HELP"
+        @info_help = true
       when "NONE"
         silence_info
       when "ALL"
         if level.zero?
           silence_info
         else
-          @info_refusal ||= "--info=#{word}: this port does not print every report " \
-                            "stock prints, so ALL is not honoured"
+          @info_levels["ALL"] = level
+          @stats = true
+          @progress = true
         end
-      when "HELP"
-        @info_refusal ||= "--info=help is not honoured: this port has no information table to print"
+      when "STATS"
+        @stats = level > 0
+        set_info_level("STATS", level)
+      when "PROGRESS"
+        @progress = level > 0
+        set_info_level("PROGRESS", level)
       else
-        return if level.zero?
+        set_info_level(name, level)
+      end
+    end
 
-        @info_refusal ||= "--info=#{word}: this port does not print that report " \
-                          "yet, so the level is not honoured"
+    private def set_info_level(name : String, level : Int32) : Nil
+      if level > 0
+        @info_levels[name] = level
+      else
+        @info_levels.delete(name)
       end
     end
 
     private def silence_info : Nil
+      @info_levels.clear
       @stats = false
       @progress = false
-      @info_refusal = nil
+    end
+
+    # The `--info=` words in effect, as the options record carries them: one
+    # word per active name, with its level when above one.
+    private def info_option_value : String?
+      return @info_levels.map { |name, level| level == 1 ? name : "#{name}#{level}" }.join(',') unless @info_levels.empty?
+      return "NONE" if @info_named
+
+      nil
+    end
+
+    # The access-time level of `--info`, which decides whether names are printed.
+    def info_name_level : Int32
+      Math.max(@info_levels.fetch("NAME", 0), @info_levels.fetch("ALL", 0))
+    end
+
+    # The file-list level of `--info`, which decides whether the list header is
+    # printed.
+    def info_flist_level : Int32
+      Math.max(@info_levels.fetch("FLIST", 0), @info_levels.fetch("ALL", 0))
+    end
+
+    # Whether `--info=DEL` (or ALL) asks for deletion lines.
+    def info_deletion_level : Int32
+      Math.max(@info_levels.fetch("DEL", 0), @info_levels.fetch("ALL", 0))
+    end
+
+    # Whether only deletion lines were asked for, so a deletion line uses
+    # stock's plain `deleting NAME` words instead of an itemized format.
+    def info_deletion_only? : Bool
+      return false unless info_deletion_level.positive?
+      return false if itemize? || !out_format.nil? || verbose.positive?
+      return false unless info_name_level.zero? && info_flist_level.zero?
+
+      true
     end
 
     # `--debug`: the words stock reads, NAME with an optional level, comma

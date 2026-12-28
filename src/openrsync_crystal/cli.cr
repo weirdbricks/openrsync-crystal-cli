@@ -89,6 +89,7 @@ module OpenRsyncCrystal
     # there is a transfer to do.
     private def answer(command : Command, output : IO) : Int32?
       return debug_help(output) if command.debug_help?
+      return info_help(output) if command.info_help?
       return help(output) if command.help?
 
       version(output) if command.version?
@@ -101,6 +102,11 @@ module OpenRsyncCrystal
 
     private def debug_help(output : IO) : Int32
       output.puts Usage::DEBUG_TEXT
+      0
+    end
+
+    private def info_help(output : IO) : Int32
+      output.puts Usage::INFO_TEXT
       0
     end
 

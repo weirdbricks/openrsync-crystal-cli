@@ -181,9 +181,10 @@ class PushItemizeInteropTest < Minitest::Test
     end
   end
 
-  # A dry run's log holds its opening and closing lines and no item: stock's log
-  # of `-n` has the same two lines around nothing (measured at push and pull).
-  def test_a_dry_run_log_holds_only_its_opening_and_closing_lines
+  # A dry run's log holds the item lines stock records for the local changes
+  # (a link and directories), while the lines a real transfer would log for
+  # regular files are left out.
+  def test_a_dry_run_log_holds_the_local_change_items_stock_records
     with_trees do |source, dest, program|
       log = File.join(File.dirname(source), "dry.log")
 
@@ -192,8 +193,11 @@ class PushItemizeInteropTest < Minitest::Test
 
       assert_equal 0, status, diagnostics
       texts = File.read(log).lines.map(&.split("] ", 2).last.chomp)
-      assert_equal 2, texts.size, texts.join("\n")
       assert_equal "building file list", texts.first
+      assert_includes texts, "cL+++++++++ hello.link -> hello.txt"
+      assert_includes texts, "cd+++++++++ sub/"
+      assert_includes texts, "cd+++++++++ sub/deep/"
+      refute texts.any?(&.includes?("<f"))
       assert texts.last.starts_with?("sent "), texts.last
       assert_includes texts.last, "  total size "
     end

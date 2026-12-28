@@ -6,6 +6,7 @@ require "./openrsync_crystal/batch_script"
 require "./openrsync_crystal/transfer"
 require "./openrsync_crystal/usage"
 require "./openrsync_crystal/cli"
+require "./openrsync_crystal/compat"
 
 # The rsync-style command for the openrsync Crystal port: it parses the command
 # line, decides which end is remote and drives the core's sender or receiver

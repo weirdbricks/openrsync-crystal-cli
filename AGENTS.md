@@ -286,15 +286,16 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   recording is the core's `Batch`: the ssh transport builds the session with
   `recording:` when the options record, which pins the digest and the zlib
   stream a replay can read. `--read-batch` replays with no peer (`Transfer#replay`,
-  `Core::Batch.replay`) and takes one destination; a single operand is a
-  destination, not a listing. Measured against stock 3.5.0 both ways, with and
+  through the core's `Batch::Reader`, session and `Receiver`) and takes one
+  destination; a single operand is a destination, not a listing. Measured against stock 3.5.0 both ways, with and
   without `-z`, for a push and a pull: a batch from either client replays to the
   source's tree with either client. A missing batch is exit 11 with stock's
   words. `--only-write-batch` on a push goes to the core, which names the option
   to the peer and keeps the file data out of its stream. Refused by name:
-  `--read-batch` with a source. Not done, because the core's replay has no output hook: item
-  lines or progress from a replay. A signal during a replay exits 20 at once,
-  leaving whatever the replay had written.
+  `--read-batch` with a source. The replay builds its receiver directly so the
+  caller's item lines, progress and log take the same hooks a live pull's do,
+  and `-i` prints the replay's item lines as stock does. A signal during a replay
+  exits 20 at once, leaving whatever the replay had written.
 - **The replay script `FILE.sh` (`--write-batch` and `--only-write-batch`).** `BatchScript` (`batch_script.cr`) writes it from the argument words as
   given, before anything is spawned: the program's own name as the first word
   (`BatchScript.client`, `PROGRAM_NAME` unless a spec sets it), each word
@@ -331,12 +332,25 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
   deadline comes the run stops the way a signal stops it, prints stock's
   `stopping at requested limit`, and exits 30. The port reads `--stop-at` in the
   one form stock's sscanf takes in the usual case; looser spellings are refused.
-  A doubled `-U` (`-UU`, whose other half is `--open-noatime`) is refused.
-- **`--info` honours only what it can print.** STATS, PROGRESS1 and NONE are
-  honoured; a level of 0 is accepted; every other word that would print a line
-  this port does not print (NAME, DEL, ALL, PROGRESS2, HELP, ...) is refused by
-  name, and an unknown word is refused as stock refuses it. The levels are not
-  sent to the peer, which stock does for some of them.
+  A doubled `-U` (`-UU`) is accepted and also sets `--open-noatime`, as stock's
+  parser settles it.
+- **`--info` takes stock's words.** NAME, NAME2, DEL, FLIST, STATS, PROGRESS,
+  NONE and ALL are honoured on the side that prints the report; the levels of
+  the other words are kept, and the words stock forwards reach the peer (a push
+  sends all but FLIST, PROGRESS and REMOVE; a pull only the sender-side ones).
+  `--info=HELP` prints stock's table and exits 0. An unknown word is refused as
+  stock refuses it. `--out-format` and `--log-file-format` also fill `%b`, `%U`
+  and `%G` (bytes stock counts for a transferred regular file, and the owner
+  and group ids) through a small reopen of the pinned core's log format.
+- **The remaining output differences from stock are closed.** `-vv` prints the
+  `opening connection using:` line from the transport's own command; a dry
+  run's `--log-file` records the local-change lines (directories, links and
+  attribute-only names) stock records while leaving transferred data and
+  deletions out; `send_files failed to open` names the absolute path stock
+  prints; and a pull holds its skipped and deleted names ahead of the names it
+  moves, as stock prints them. A pull into a destination it creates also prints
+  the `./` item line stock prints. These reopenings live in
+  `src/openrsync_crystal/compat.cr` until the core carries them directly.
 - **`--remove-source-files` is the session's `generator_messages`.** The ssh
   transport builds the session with `generator_messages` when the options
   remove sources, which is what frames a client's writes the way stock's
@@ -421,15 +435,13 @@ Two helpers in `spec/spec_helper.cr` reach the connection itself:
 - **`-v` and `-vv` print what stock's client prints, with these left out.** The
   names a run moves, the `deleting`, list-header, `created directory`,
   `skipping directory` and `skipping non-regular file` lines, the closing
-  summary (with ` (DRY RUN)`), and at `-vv` the `is uptodate` names, the delta
-  line and the `total:` totals all follow stock. Left out: the `opening
-  connection using:` line at `-vv` (the ssh command line stock echoes), and
-  everything `-vvv` adds (not measured). `-q` silences all of it, as stock's
-  does, but not the log file. Known order differences from stock remain: a
-  pull prints a skip line and a transferred name in list order where stock
-  prints the skip first and a transferred name once its data has arrived, and
-  a pull into a destination it creates names `./` (the `-i` line too), which
-  stock does not.
+  summary (with ` (DRY RUN)`), the `opening connection using:` line at `-vv`,
+  and at `-vv` the `is uptodate` names, the delta line and the `total:` totals
+  all follow stock. Left out: everything `-vvv` adds (not measured). `-q`
+  silences all of it, as stock's does, but not the log file. Known order
+  differences from stock remain for a pull whose generator and data phases
+  interleave names across chunks; the common skip/deletion ordering and the
+  created destination's `./` line follow stock.
 
 [core]: https://github.com/weirdbricks/openrsync-crystal-core
 [ssh]: https://github.com/weirdbricks/openrsync-crystal-ssh
