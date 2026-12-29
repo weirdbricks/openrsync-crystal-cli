@@ -11,5 +11,5 @@ module OpenRsyncCrystal
   alias SshTransport = ::OpenRsyncCrystalSsh::Transport
   alias SshOptions = ::OpenRsyncCrystalSsh::Options
 
-  VERSION = "0.4.0"
+  VERSION = "0.4.1"
 end
