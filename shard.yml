@@ -1,5 +1,5 @@
 name: openrsync-crystal-cli
-version: 0.4.1
+version: 0.4.2
 
 description: |
   The rsync-style command for the openrsync Crystal port: parses the command
