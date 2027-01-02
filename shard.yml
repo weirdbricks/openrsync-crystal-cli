@@ -22,7 +22,7 @@ targets:
 dependencies:
   openrsync-crystal-core:
     github: weirdbricks/openrsync-crystal-core
-    version: ~> 0.8.0
+    version: ~> 0.8.5
   openrsync-crystal-ssh:
     github: weirdbricks/openrsync-crystal-ssh
     version: ~> 0.1.2

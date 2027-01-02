@@ -305,16 +305,9 @@ class CommandTest < Minitest::Test
     refute Command.parse(%w[--compress-choice=none src/ dest]).options.compress
   end
 
-  # lz4 is only accepted when the shared library it needs is installed, which
-  # is the same condition the negotiation uses to offer it.
-  def test_the_lz4_method_is_accepted_when_the_library_is_there
-    if Core::Lz4.available?
-      assert Command.parse(%w[--compress-choice=lz4 src/ dest]).options.compress
-    else
-      error = assert_raises(UsageError) { Command.parse(%w[--compress-choice=lz4 src/ dest]) }
-
-      assert_includes error.message.to_s, "liblz4"
-    end
+  # lz4 uses the core's pure-Crystal Flint codec, so it is always accepted.
+  def test_the_lz4_method_is_always_accepted
+    assert Command.parse(%w[--compress-choice=lz4 src/ dest]).options.compress
   end
 
   def test_an_unknown_compression_method_is_refused

@@ -1906,22 +1906,15 @@ module OpenRsyncCrystal
     end
 
     # The method `--compress-choice` names. rsync knows `zstd`, `lz4`, `zlibx`,
-    # `zlib` and `none`, and so does this port; `lz4` is refused only when the
-    # shared library it needs is not installed, which is where rsync's own
-    # build decides the same thing.
+    # `zlib` and `none`, and so does this port; lz4 is the core's pure-Crystal
+    # Flint codec, so no shared library is needed.
     def self.compression(value : String?) : Core::Compression?
       case value.to_s.downcase
       when "zstd"  then Core::Compression::Zstd
       when "zlibx" then Core::Compression::Zlibx
       when "zlib"  then Core::Compression::Zlib
       when "none"  then nil
-      when "lz4"
-        unless Core::Lz4.available?
-          raise UsageError.new(
-            "--compress-choice=lz4 needs liblz4, which is not installed on this host")
-        end
-
-        Core::Compression::Lz4
+      when "lz4"   then Core::Compression::Lz4
       else
         raise UsageError.new(
           "--compress-choice: #{value.to_s.inspect} is not a method rsync knows " \

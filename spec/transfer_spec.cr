@@ -174,9 +174,7 @@ class TransferTest < Minitest::Test
     end
   end
 
-  def test_an_lz4_push_reaches_stock_rsync_when_the_library_is_there
-    skip "liblz4 is not installed" unless Core::Lz4.available?
-
+  def test_an_lz4_push_reaches_stock_rsync
     with_trees do |source, dest, program|
       status, _, diagnostics = run_cli(
         ["-a", "--compress-choice=lz4", "-e", program,

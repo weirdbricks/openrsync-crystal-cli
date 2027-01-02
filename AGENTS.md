@@ -133,9 +133,9 @@ waiting on the transport are carried above, and the rest still hold.
   again), and the list order is the protocol's.
 - The parse-time refusals the core also makes (`--inplace` beside
   `--partial-dir`, `--fake-super` beside `-XX`, an empty `--suffix` for
-  `--backup-dir=.`, a `--files-from` host prefix that is not the transfer's,
-  `--compress-choice=lz4` without liblz4) stay where they are: they answer
-  before anything is spawned, which is earlier than the core can.
+  `--backup-dir=.`, a `--files-from` host prefix that is not the transfer's)
+  stay where they are: they answer before anything is spawned, which is earlier
+  than the core can.
 - Daemon forms, both-ends-remote, mixed remote and local sources, the `--protocol`
   range and the per-switch protocol floors are unchanged.
 

@@ -188,7 +188,7 @@ peer is never told about a report this side could not have shown.
 - **rsync daemon mode** (`rsync://`, `host::module`) is refused by name.
 - **Local to local** has no peer: the core is a client, so both ends local is
   refused rather than emulated.
-- **Compression** is `zstd`, `lz4` (when liblz4 is installed), `zlibx` or the
+- **Compression** is `zstd`, `lz4`, `zlibx` or the
   legacy `zlib`: from protocol 30 `-z` asks the peer to compress and lets the
   name lists pick the method (zstd preferred); below 30 `-z` is the legacy
   `zlib` stream, as stock rsync sends it. `--compress-choice` accepts any of
